@@ -26,9 +26,10 @@
 Looking for a **free, open-source alternative on macOS** to commercial classroom management tools like **LanSchool**, **NetSupport School**, **AB Tutor**, **Mythware**, or **Apple Classroom** (which cannot control Windows/Linux PCs)? **VeyonMacOS** connects directly to the official free **Veyon Service (`4.11.x`)** on Windows and Linux student machines — no paid licenses, no cloud subscriptions, and no virtualization required.
 
 ### Highlights of the macOS Port
+- **Native macOS Demo Server (`ScreenCaptureKit`)** — broadcast your **entire display**, a **single window** (ideal for Keynote / PowerPoint / Google Slides **Presenter View** — students see only full-screen slides while speaker notes stay private on your Mac!), or a **specific application** to Windows & Linux students, with **16:9 full-screen fit (no black bars)**, selectable resolution presets (`720p` / `1080p` / `2K` / `Retina`), and automatic hiding of the `Veyon Master` window.
 - **Modern Native macOS Look & Feel** — custom Dark & Light UI themes that follow macOS system appearance automatically, plus Apple HIG squircle app icons and Retina splash screens.
 - **Built-in LAN Network Scanner** — automatically discovers all Windows/Linux computers running Veyon on your local subnet and fills in hostnames and MAC addresses in one click.
-- **Retina HiDPI Remote View & Control** — crisp HiDPI framebuffer scaling and a pinned Remote Access toolbar on macOS (`Cmd+Shift+T` to toggle auto-hide).
+- **Fast Retina HiDPI Remote View & Control** — smooth HiDPI rendering and a pinned Remote Access toolbar on macOS (`Cmd+Shift+T` to toggle auto-hide).
 - **Zero-Friction Installation** — native `.pkg` installer wizard + styled drag-and-drop `.dmg`, self-contained Qt 6 bundles with zero external Homebrew dependencies, and a built-in First-Run Quick Start guide.
 - **100% Protocol-Compatible with Official Veyon** — student computers simply run standard official Veyon (`4.11.x`) from [veyon.io](https://veyon.io/).
 
@@ -69,8 +70,8 @@ Focused on the **Teacher / Master workstation on macOS** managing **Windows & Li
 | **File Transfer** (Distribute & Collect) | ✅ Working | Distribute materials and collect student assignments |
 | **Take Screenshots** | ✅ Working | Saved to `~/Library/Application Support/Veyon/Screenshots` |
 | **Power Control** (Wake-on-LAN, Reboot, Shutdown, Logoff) | ✅ Working | Native macOS default route detection for WoL |
-| **Share Selected Student's Screen** (Student → Class) | ✅ Working | Uses DemoServer on the selected Windows/Linux PC |
-| **Share Teacher's macOS Screen** (macOS → Class) | 🚧 Planned | Requires native macOS `ScreenCaptureKit` DemoServer |
+| **Share Selected Student's Screen** (Student → Class) | ✅ Working | Uses DemoServer on student PC + live preview window on Mac |
+| **Share Teacher's macOS Screen** (macOS → Class) | ✅ Working | Native `ScreenCaptureKit` DemoServer (Display, Window, or App + resolution presets) |
 | **macOS Student Client (`veyon-service`)** | 🚧 Planned | Future milestone based on community demand |
 
 ---
@@ -90,7 +91,9 @@ Focused on the **Teacher / Master workstation on macOS** managing **Windows & Li
    xattr -cr "/Applications/Veyon Master.app" "/Applications/Veyon Configurator.app"
    ```
 
-> **macOS 15 Sequoia Note:** When macOS asks for **Local Network** permission on first launch, click **Allow** so Veyon can scan and connect to classroom PCs.
+> **macOS Permissions Note:**
+> - Click **Allow** when macOS asks for **Local Network** permission so Veyon can scan and connect to classroom PCs.
+> - To broadcast your Mac screen/window/presentation to students, grant **Screen & System Audio Recording** permission to **Veyon Master** in *System Settings → Privacy & Security*.
 
 ---
 
@@ -153,7 +156,7 @@ Yes! This port is maintained as a community effort and **will continue to evolve
 If you use **VeyonMacOS** in your school, university, or training lab and need additional features, please **⭐ star the repository** and open or upvote a [Feature Request](https://github.com/krl76/VeyonMacOS/issues/new/choose)!
 
 Planned milestones driven by community demand:
-- [ ] **macOS Demo Server** (`ScreenCaptureKit` + VNC) — broadcast the teacher's Mac screen to student PCs
+- [x] **macOS Demo Server** (`ScreenCaptureKit` + bundled `libvncserver`) — broadcast teacher's Mac display, window, or application to student PCs
 - [ ] **Intel (`x86_64`) / Universal2** prebuilt installers
 - [ ] **macOS Student Service (`veyon-service`)** for managing macOS student labs
 - [ ] **Apple Developer Code Signing & Notarization** (eliminates Gatekeeper warnings)

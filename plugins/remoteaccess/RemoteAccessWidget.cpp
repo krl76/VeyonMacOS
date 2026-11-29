@@ -473,7 +473,13 @@ bool RemoteAccessWidget::eventFilter(QObject* object, QEvent* event)
 			}
 			else
 			{
-				m_vncView->setViewport(screens[m_currentScreen].geometry);
+				QPoint minimumScreenPosition{};
+				for (const auto& screen : screens)
+				{
+					minimumScreenPosition.setX(qMin(minimumScreenPosition.x(), screen.geometry.x()));
+					minimumScreenPosition.setY(qMin(minimumScreenPosition.y(), screen.geometry.y()));
+				}
+				m_vncView->setViewport(screens[m_currentScreen].geometry.translated(-minimumScreenPosition));
 			}
 			Q_EMIT screenChangedInRemoteAccessWidget(m_currentScreen);
 			return true;
@@ -558,6 +564,8 @@ void RemoteAccessWidget::updateSize()
 	if (!(windowState() & Qt::WindowFullScreen))
 	{
 		auto newSize = m_vncView->sizeHint();
+		const int extraHeight = (m_toolBar && m_toolBar->isPinned()) ? m_toolBar->height() : 0;
+		newSize.setHeight(newSize.height() + extraHeight);
 
 		// the size hint may span multiple screens, so don't exceed the available area of the current screen
 		const auto* windowScreen = screen();
@@ -566,7 +574,9 @@ void RemoteAccessWidget::updateSize()
 			const auto maximumSize = windowScreen->availableGeometry().size() - (frameSize() - size());
 			if (newSize.width() > maximumSize.width() || newSize.height() > maximumSize.height())
 			{
-				newSize = newSize.scaled(maximumSize, Qt::KeepAspectRatio);
+				const QSize maxViewSize(maximumSize.width(), qMax(1, maximumSize.height() - extraHeight));
+				newSize = m_vncView->sizeHint().scaled(maxViewSize, Qt::KeepAspectRatio);
+				newSize.setHeight(newSize.height() + extraHeight);
 			}
 		}
 

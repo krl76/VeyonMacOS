@@ -92,19 +92,25 @@ bool MacOsFilesystemFunctions::openFileSafely(QFile* file, QIODevice::OpenMode o
 	}
 
 	int flags = O_NOFOLLOW | O_CLOEXEC;
-	if (openMode & QFile::ReadOnly)
+	if ((openMode & QFile::ReadWrite) == QFile::ReadWrite)
 	{
-		flags |= O_RDONLY;
-	}
-
-	if (openMode & QFile::WriteOnly)
-	{
-		flags |= O_WRONLY;
-
+		flags |= O_RDWR;
 		if (permissions)
 		{
 			flags |= O_CREAT;
 		}
+	}
+	else if (openMode & QFile::WriteOnly)
+	{
+		flags |= O_WRONLY;
+		if (permissions)
+		{
+			flags |= O_CREAT;
+		}
+	}
+	else if (openMode & QFile::ReadOnly)
+	{
+		flags |= O_RDONLY;
 	}
 
 	if (openMode & QFile::Append)
@@ -156,7 +162,13 @@ bool MacOsFilesystemFunctions::openFileSafely(QFile* file, QIODevice::OpenMode o
 		(void)fchmod(fd, fileMode);
 	}
 
-	return file->open(fd, openMode, QFileDevice::AutoCloseHandle);
+	if (file->open(fd, openMode, QFileDevice::AutoCloseHandle) == false)
+	{
+		close(fd);
+		return false;
+	}
+
+	return true;
 }
 
 

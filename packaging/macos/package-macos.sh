@@ -264,6 +264,8 @@ ${localizations_xml}	</array>
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Veyon requires local network access to monitor and manage classroom computers.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Veyon Master uses Screen Recording permission to broadcast your screen, window, or presentation to student computers during a classroom demo.</string>
 </dict>
 </plist>
 EOF

@@ -14,6 +14,9 @@ class QScreen;
 
 class DemoServer;
 class DemoClient;
+#ifdef Q_OS_MACOS
+class MacOsScreenCaptureVncServer;
+#endif
 
 class DemoFeaturePlugin : public QObject, FeatureProviderInterface, PluginInterface, ConfigurationPagePluginInterface
 {
@@ -39,7 +42,7 @@ public:
 	Q_ENUM(Argument)
 
 	explicit DemoFeaturePlugin(QObject* parent = nullptr);
-	~DemoFeaturePlugin() override = default;
+	~DemoFeaturePlugin() override;
 
 	Plugin::Uid uid() const override
 	{
@@ -150,4 +153,17 @@ private:
 	QVariantMap m_demoServerArguments{};
 	QTimer m_demoServerControlTimer{this};
 	bool m_demoServerActive{false};
+
+#ifdef Q_OS_MACOS
+	void stopMacDemoServer();
+	void stopMacPreviewClient();
+	void showMacScreenRecordingPermissionDialog(QWidget* parent, const QString& detailError = {});
+
+	MacOsScreenCaptureVncServer* m_macCaptureServer{nullptr};
+	DemoServer* m_macDemoServer{nullptr};
+	QPointer<DemoClient> m_macPreviewClient;
+	bool m_macDemoRunning{false};
+	int m_macDemoPort{0};
+	QPointer<VeyonMasterInterface> m_macMaster;
+#endif
 };

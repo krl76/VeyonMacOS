@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QLocale>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QScreen>
+#include <QTimer>
 
 #include "AuthenticationCredentials.h"
 #include "Computer.h"
@@ -15,6 +18,10 @@
 #include "FeatureWorkerManager.h"
 #include "HostAddress.h"
 #include "Logger.h"
+#ifdef Q_OS_MACOS
+#include "MacOsDemoSourceDialog.h"
+#include "MacOsScreenCaptureVncServer.h"
+#endif
 #include "PlatformPluginInterface.h"
 #include "PlatformSessionFunctions.h"
 #include "VeyonConfiguration.h"
@@ -94,6 +101,16 @@ DemoFeaturePlugin::DemoFeaturePlugin(QObject* parent) :
 	connect(&m_demoServerControlTimer, &QTimer::timeout, this, &DemoFeaturePlugin::controlDemoServer);
 
 	updateFeatures();
+}
+
+
+
+DemoFeaturePlugin::~DemoFeaturePlugin()
+{
+#ifdef Q_OS_MACOS
+	stopMacPreviewClient();
+	stopMacDemoServer();
+#endif
 }
 
 
@@ -183,10 +200,134 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 	if (feature == m_shareOwnScreenWindowFeature || feature == m_shareOwnScreenFullScreenFeature)
 	{
 #ifdef Q_OS_MACOS
-		QMessageBox::information(master.mainWindow(), feature.name(),
-								 tr("Sharing your own macOS screen (Demo Server) is not yet supported in this version of Veyon for macOS.\n\n"
-									"You can still share a selected student's Windows screen with other computers."));
-		return false;
+		const auto demoClientUid = (feature == m_shareOwnScreenFullScreenFeature)
+			? m_demoClientFullScreenFeature.uid()
+			: m_demoClientWindowFeature.uid();
+
+		// If the macOS demo server is already running (e.g. a student PC reconnected mid-demo
+		// and enforceDesignatedMode() invoked startFeature), attach the student immediately
+		// without re-opening the source picker dialog.
+		if (m_macDemoRunning)
+		{
+			auto targetClients = computerControlInterfaces;
+			targetClients.removeLocalHostInterfaces();
+			controlFeature(demoClientUid, Operation::Start,
+						   {{argToString(Argument::DemoServerPort), m_macDemoPort}},
+						   targetClients);
+			return true;
+		}
+
+		m_macMaster = &master;
+		auto revertMode = [&master]() {
+			QTimer::singleShot(0, &master, [&master]() {
+				master.resetToMonitoringMode();
+			});
+		};
+
+		if (!MacOsScreenCaptureVncServer::hasScreenCapturePermission())
+		{
+			MacOsScreenCaptureVncServer::requestScreenCapturePermission();
+			showMacScreenRecordingPermissionDialog(master.mainWindow());
+			revertMode();
+			return false;
+		}
+
+		MacOsShareableContent shareableContent;
+		QString enumError;
+		if (!MacOsScreenCaptureVncServer::enumerateShareableContent(shareableContent, enumError))
+		{
+			showMacScreenRecordingPermissionDialog(master.mainWindow(), enumError);
+			revertMode();
+			return false;
+		}
+
+		MacOsDemoSourceDialog sourceDialog(shareableContent,
+										   feature == m_shareOwnScreenFullScreenFeature,
+										   master.mainWindow());
+		if (sourceDialog.exec() != QDialog::Accepted)
+		{
+			revertMode();
+			return false;
+		}
+
+		MacOsCaptureTarget target = sourceDialog.selectedTarget();
+		const int intervalMs = qMax(33, m_configuration.framebufferUpdateInterval());
+		target.maxFps = qBound(10, 1000 / intervalMs, 30);
+
+		stopMacDemoServer();
+
+		m_macCaptureServer = new MacOsScreenCaptureVncServer(this);
+		connect(m_macCaptureServer, &MacOsScreenCaptureVncServer::streamStoppedUnexpectedly,
+				this, [this](const QString& reason) {
+			if (!m_macDemoRunning)
+			{
+				return;
+			}
+			vWarning() << "macOS demo capture stream stopped unexpectedly:" << reason;
+			const bool isRu = (QLocale::system().language() == QLocale::Russian);
+			QWidget* parentWidget = m_macMaster ? m_macMaster->mainWindow() : nullptr;
+
+			if (m_macMaster)
+			{
+				m_macMaster->resetToMonitoringMode();
+			}
+			else
+			{
+				stopMacDemoServer();
+			}
+
+			QMessageBox::information(
+				parentWidget,
+				isRu ? QStringLiteral("Демонстрация завершена") : tr("Demo Stopped"),
+				isRu ? QStringLiteral("Трансляция экрана остановлена (выбранное окно было закрыто или захват прерван системой).%1")
+						   .arg(reason.isEmpty() ? QString() : QStringLiteral("\n\n") + reason)
+					 : tr("Screen broadcasting stopped (the shared window was closed or capture was interrupted).%1")
+						   .arg(reason.isEmpty() ? QString() : QStringLiteral("\n\n") + reason));
+		});
+
+		int vncPort = 0;
+		QByteArray vncPassword;
+		QString startError;
+		if (!m_macCaptureServer->start(target, vncPort, vncPassword, startError))
+		{
+			stopMacDemoServer();
+			QMessageBox::warning(master.mainWindow(), feature.name(), startError);
+			revertMode();
+			return false;
+		}
+
+		const int demoServerPort = VeyonCore::config().demoServerPort() + VeyonCore::sessionId();
+		m_macDemoServer = new DemoServer(vncPort,
+										 DemoServer::Password(vncPassword),
+										 m_demoAccessToken,
+										 m_configuration,
+										 demoServerPort,
+										 this);
+		if (!m_macDemoServer->isListening())
+		{
+			const bool isRu = (QLocale::system().language() == QLocale::Russian);
+			stopMacDemoServer();
+			QMessageBox::warning(
+				master.mainWindow(),
+				feature.name(),
+				isRu ? QStringLiteral("Не удалось открыть порт %1 для сервера демонстрации. Возможно, порт занят другим приложением.")
+						   .arg(demoServerPort)
+					 : tr("Could not listen on demo server port %1. Another application may be using it.")
+						   .arg(demoServerPort));
+			revertMode();
+			return false;
+		}
+
+		m_macDemoRunning = true;
+		m_macDemoPort = demoServerPort;
+
+		auto targetClients = computerControlInterfaces;
+		targetClients.removeLocalHostInterfaces();
+		controlFeature(demoClientUid, Operation::Start,
+					   {{argToString(Argument::DemoServerPort), demoServerPort}},
+					   targetClients);
+
+		return true;
 #else
 		// start demo clients
 		controlFeature(feature == m_shareOwnScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
@@ -207,6 +348,9 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 		{
 			QMessageBox::critical(master.mainWindow(), feature.name(),
 								  tr("Please select a user screen to share."));
+#ifdef Q_OS_MACOS
+			QTimer::singleShot(0, &master, [&master]() { master.resetToMonitoringMode(); });
+#endif
 			return true;
 		}
 
@@ -214,6 +358,9 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 		{
 			QMessageBox::critical(master.mainWindow(), feature.name(),
 								  tr("Please select only one user screen to share."));
+#ifdef Q_OS_MACOS
+			QTimer::singleShot(0, &master, [&master]() { master.resetToMonitoringMode(); });
+#endif
 			return true;
 		}
 
@@ -249,16 +396,32 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 		controlFeature(feature == m_shareUserScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
 					   Operation::Start, demoClientArgs, userDemoControlInterfaces);
 
-		controlFeature(m_demoClientWindowFeature.uid(), Operation::Start, demoClientArgs,
-					   {master.localSessionControlInterface().weakPointer()});
-
-		// start demo server
+		// start demo server on the selected student PC
 		controlFeature(m_demoServerFeature.uid(), Operation::Start,
 					   {
 						   {argToString(Argument::VncServerPortOffset), vncServerPortOffset},
 						   {argToString(Argument::DemoServerPort), demoServerPort},
 					   },
 					   selectedComputerControlInterfaces);
+
+#ifdef Q_OS_MACOS
+		// macOS does not run a local veyon-service daemon, so open the teacher's preview
+		// DemoClient window directly in-process once the student's DemoServer is up.
+		stopMacPreviewClient();
+		const auto previewHost = HostAddress::parseHost(demoServerHost);
+		const auto previewToken = m_demoAccessToken.toByteArray();
+		QTimer::singleShot(500, this, [this, previewHost, demoServerPort, previewToken]() {
+			if (!m_demoServerActive)
+			{
+				return;
+			}
+			VeyonCore::authenticationCredentials().setToken(previewToken);
+			m_macPreviewClient = new DemoClient(previewHost, demoServerPort, false, QRect(), this);
+		});
+#else
+		controlFeature(m_demoClientWindowFeature.uid(), Operation::Start, demoClientArgs,
+					   {master.localSessionControlInterface().weakPointer()});
+#endif
 
 		return true;
 	}
@@ -292,6 +455,10 @@ bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature&
 		// no demo clients left?
 		if (m_demoServerClients.isEmpty())
 		{
+#ifdef Q_OS_MACOS
+			stopMacPreviewClient();
+			stopMacDemoServer();
+#endif
 			// then we can stop the server
 			setDemoServerActive(false);
 
@@ -673,7 +840,14 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 
 		if (viewport.isNull() || viewport.isEmpty())
 		{
+#ifdef Q_OS_MACOS
+			if (!m_macDemoRunning)
+			{
+				viewport = viewportFromScreenSelection();
+			}
+#else
 			viewport = viewportFromScreenSelection();
+#endif
 		}
 
 		const auto disableUpdates = m_configuration.slowDownThumbnailUpdates();
@@ -720,6 +894,87 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 
 	return false;
 }
+
+
+#ifdef Q_OS_MACOS
+void DemoFeaturePlugin::stopMacPreviewClient()
+{
+	if (m_macPreviewClient)
+	{
+		delete m_macPreviewClient;
+		m_macPreviewClient = nullptr;
+	}
+}
+
+
+
+void DemoFeaturePlugin::stopMacDemoServer()
+{
+	m_macDemoRunning = false;
+	m_macDemoPort = 0;
+
+	if (m_macDemoServer)
+	{
+		// Immediately close the listening socket so restarting a demo within 1s
+		// does not hit "address already in use" while existing connections drain.
+		m_macDemoServer->close();
+		m_macDemoServer->terminate();
+		m_macDemoServer = nullptr;
+	}
+
+	if (m_macCaptureServer)
+	{
+		m_macCaptureServer->stop();
+		delete m_macCaptureServer;
+		m_macCaptureServer = nullptr;
+	}
+}
+
+
+
+void DemoFeaturePlugin::showMacScreenRecordingPermissionDialog(QWidget* parent, const QString& detailError)
+{
+	const bool isRu = (QLocale::system().language() == QLocale::Russian);
+
+	QMessageBox box(parent);
+	box.setIcon(QMessageBox::Information);
+	box.setWindowTitle(isRu ? QStringLiteral("Требуется разрешение «Запись экрана»")
+							: tr("Screen Recording Permission Required"));
+
+	QString text = isRu
+		? QStringLiteral(
+			  "Чтобы транслировать экран, окно или презентацию с MacBook на компьютеры учеников, "
+			  "разрешите <b>Veyon Master</b> доступ к <b>Записи экрана и системного аудио</b> в Системных настройках macOS.<br><br>"
+			  "1. Нажмите <b>«Открыть Системные настройки»</b> ниже.<br>"
+			  "2. Включите переключатель напротив <b>Veyon Master</b> (если после обновления он уже включён — выделите строку, удалите её кнопкой <b>«−»</b> и добавьте <b>/Applications/Veyon Master.app</b> кнопкой <b>«+»</b>).<br>"
+			  "3. Перезапустите <b>Veyon Master</b> и повторите запуск демонстрации.")
+		: tr(
+			  "To broadcast your Mac screen, window, or presentation to students, "
+			  "grant <b>Veyon Master</b> permission under <b>Screen &amp; System Audio Recording</b> in macOS System Settings.<br><br>"
+			  "1. Click <b>Open System Settings</b> below.<br>"
+			  "2. Enable the toggle next to <b>Veyon Master</b> (if already enabled after an update, select it, click <b>−</b> to remove the old entry, and re-add <b>/Applications/Veyon Master.app</b> with <b>+</b>).<br>"
+			  "3. Restart <b>Veyon Master</b> and start the demo again.");
+
+	if (!detailError.isEmpty())
+	{
+		text += QStringLiteral("<br><br><small style=\"color: gray;\">%1</small>").arg(detailError.toHtmlEscaped());
+	}
+
+	box.setTextFormat(Qt::RichText);
+	box.setText(text);
+
+	auto* openBtn = box.addButton(
+		isRu ? QStringLiteral("Открыть Системные настройки") : tr("Open System Settings"),
+		QMessageBox::AcceptRole);
+	box.addButton(QMessageBox::Cancel);
+	box.exec();
+
+	if (box.clickedButton() == openBtn)
+	{
+		MacOsScreenCaptureVncServer::openScreenRecordingSettings();
+	}
+}
+#endif
 
 
 IMPLEMENT_CONFIG_PROXY(DemoConfiguration)

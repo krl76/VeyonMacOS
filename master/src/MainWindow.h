@@ -33,6 +33,7 @@ public:
 	}
 
 	void reloadSubFeatures();
+	void updateModeButtonGroup();
 
 	ComputerControlInterfaceList selectedComputerControlInterfaces() const;
 
@@ -58,8 +59,6 @@ private:
 
 	void addFeaturesToToolBar();
 	void addSubFeaturesToToolButton(QToolButton* button, const Feature& parentFeature);
-
-	void updateModeButtonGroup();
 
 	void loadComputerPositions();
 	void saveComputerPositions();

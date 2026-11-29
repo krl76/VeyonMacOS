@@ -31,6 +31,8 @@ public:
 	virtual ComputerControlInterfaceList selectedComputerControlInterfaces() const = 0;
 	virtual ComputerControlInterfaceList filteredComputerControlInterfaces() const = 0;
 
+	virtual void resetToMonitoringMode() {}
+
 Q_SIGNALS:
 	void computerControlListModelAboutToReset();
 };

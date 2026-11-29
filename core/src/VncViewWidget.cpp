@@ -271,6 +271,13 @@ void VncViewWidget::paintEvent(QPaintEvent* paintEvent)
 
 	if (isScaledView())
 	{
+#ifdef Q_OS_MACOS
+		// On macOS Retina displays, recomputing a 2x CPU QImage::scaled(..., SmoothTransformation)
+		// across the entire remote framebuffer on every dirty rect blocks the main thread and
+		// causes severe lag (especially with multi-monitor Windows PCs). Drawing directly with
+		// SmoothPixmapTransform only renders the clipped paintEvent->rect() at native Retina DPI.
+		p.drawImage(QRect(QPoint(0, 0), scaledSize()), image, source);
+#else
 		// QPainter shrinks with bilinear sampling, which leaves text and thin lines uneven and
 		// makes them shimmer as they move; QImage::scaled() averages areas instead. The copy is
 		// made again only after an update, or when the scaled size or the viewport changed.
@@ -287,6 +294,7 @@ void VncViewWidget::paintEvent(QPaintEvent* paintEvent)
 			m_scaledImageOutdated = false;
 		}
 		p.drawImage(0, 0, m_scaledImage);
+#endif
 	}
 	else
 	{

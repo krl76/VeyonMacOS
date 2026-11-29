@@ -61,6 +61,7 @@ public:
 	QWidget* mainWindow() override;
 	Configuration::Object* userConfigurationObject() override;
 	void reloadSubFeatures() override;
+	void resetToMonitoringMode() override;
 
 	ComputerControlInterface& localSessionControlInterface() override
 	{

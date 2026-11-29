@@ -146,6 +146,23 @@ void VeyonMaster::reloadSubFeatures()
 
 
 
+void VeyonMaster::resetToMonitoringMode()
+{
+	const auto computerControlInterfaces = filteredComputerControlInterfaces();
+	stopAllFeatures(computerControlInterfaces);
+
+	const Feature& monitoringModeFeature = VeyonCore::builtinFeatures().monitoringMode().feature();
+	VeyonCore::featureManager().startFeature(*this, monitoringModeFeature, computerControlInterfaces);
+	m_currentMode = monitoringModeFeature.uid();
+
+	if (m_mainWindow)
+	{
+		m_mainWindow->updateModeButtonGroup();
+	}
+}
+
+
+
 const ComputerControlInterfaceList& VeyonMaster::allComputerControlInterfaces() const
 {
 	return m_computerControlListModel->computerControlInterfaces();
