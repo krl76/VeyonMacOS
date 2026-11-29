@@ -4,10 +4,12 @@
 #include <QActionGroup>
 #include <QBitmap>
 #include <QLayout>
+#include <QLocale>
 #include <QMenu>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QScreen>
+#include <QShortcut>
 
 #include "Computer.h"
 #include "ComputerControlInterface.h"
@@ -29,6 +31,9 @@ RemoteAccessWidgetToolBar::RemoteAccessWidgetToolBar(RemoteAccessWidget* parent,
 	QWidget(parent),
 	m_parent(parent),
 	m_showHideTimeLine(ShowHideAnimationDuration, this),
+	m_pinButton(new ToolButton(QPixmap(QStringLiteral(":/core/go-up.png")),
+							   QLocale().language() == QLocale::Russian ? QStringLiteral("Закрепить") : tr("Pin"),
+							   QLocale().language() == QLocale::Russian ? QStringLiteral("Скрывать") : tr("Auto-hide"))),
 	m_viewOnlyButton(showViewOnlyToggleButton ? new ToolButton(QPixmap(QStringLiteral(":/remoteaccess/kmag.png")), tr("View only"), tr("Remote control")) : nullptr),
 	m_selectScreenButton(new ToolButton(QPixmap(QStringLiteral(":/remoteaccess/preferences-system-windows-effect-desktopgrid.png")), tr("Select screen"))),
 	m_sendShortcutButton(new ToolButton(QPixmap(QStringLiteral(":/remoteaccess/preferences-desktop-keyboard.png")), tr("Send shortcut"))),
@@ -40,6 +45,9 @@ RemoteAccessWidgetToolBar::RemoteAccessWidgetToolBar(RemoteAccessWidget* parent,
 	setAttribute(Qt::WA_NoSystemBackground, true);
 	move(0, 0);
 	show();
+
+	m_pinButton->setCheckable(true);
+	connect(m_pinButton, &QAbstractButton::toggled, this, &RemoteAccessWidgetToolBar::setPinned);
 
 	if (m_viewOnlyButton)
 	{
@@ -91,6 +99,7 @@ RemoteAccessWidgetToolBar::RemoteAccessWidgetToolBar(RemoteAccessWidget* parent,
 	}
 	layout->addWidget(m_screenshotButton);
 	layout->addWidget(m_fullScreenButton);
+	layout->addWidget(m_pinButton);
 	layout->addWidget(m_exitButton);
 	layout->addSpacing(5);
 
@@ -103,12 +112,24 @@ RemoteAccessWidgetToolBar::RemoteAccessWidgetToolBar(RemoteAccessWidget* parent,
 
 	connect(m_parent, &RemoteAccessWidget::screenChangedInRemoteAccessWidget,
 			this, &RemoteAccessWidgetToolBar::updateScreenSelectActions);
+
+#ifdef Q_OS_MACOS
+	// Keep the toolbar pinned and always visible by default on macOS so it never fights with
+	// the macOS title bar or fullscreen menu bar; users can click Auto-hide or press Cmd+Shift+T anytime.
+	m_pinButton->setChecked(true);
+#endif
 }
 
 
 
 void RemoteAccessWidgetToolBar::appear()
 {
+	if (m_pinned)
+	{
+		move(x(), 0);
+		return;
+	}
+
 	m_showHideTimeLine.setDirection(QTimeLine::Backward);
 	if (m_showHideTimeLine.state() != QTimeLine::Running)
 	{
@@ -120,15 +141,71 @@ void RemoteAccessWidgetToolBar::appear()
 
 void RemoteAccessWidgetToolBar::disappear()
 {
+	if (m_pinned)
+	{
+		move(x(), 0);
+		return;
+	}
+
 	if (rect().contains(mapFromGlobal(QCursor::pos())) == false)
 	{
 		QTimer::singleShot(DisappearDelay, this, [this]() {
-			if (m_showHideTimeLine.state() != QTimeLine::Running)
+			if (m_pinned == false && m_showHideTimeLine.state() != QTimeLine::Running)
 			{
 				m_showHideTimeLine.setDirection(QTimeLine::Forward);
 				m_showHideTimeLine.resume();
 			}
 		});
+	}
+}
+
+
+
+void RemoteAccessWidgetToolBar::setPinned(bool pinned)
+{
+	if (m_pinned == pinned)
+	{
+		return;
+	}
+
+	m_pinned = pinned;
+	if (m_pinButton->isChecked() != pinned)
+	{
+		m_pinButton->setChecked(pinned);
+	}
+
+	m_showHideTimeLine.stop();
+	if (m_pinned)
+	{
+		m_showHideTimeLine.setCurrentTime(0);
+		move(x(), 0);
+	}
+	else
+	{
+		disappear();
+	}
+
+	m_parent->updateLayout();
+	update();
+}
+
+
+
+void RemoteAccessWidgetToolBar::toggleVisible()
+{
+	if (m_pinned)
+	{
+		setPinned(false);
+		return;
+	}
+
+	if (y() < 0)
+	{
+		appear();
+	}
+	else
+	{
+		disappear();
 	}
 }
 
@@ -173,7 +250,7 @@ void RemoteAccessWidgetToolBar::paintEvent(QPaintEvent* paintEv)
 {
 	QPainter p(this);
 
-	p.setOpacity(0.8);
+	p.setOpacity(m_pinned ? 1.0 : 0.85);
 	p.fillRect(paintEv->rect(), palette().brush(QPalette::Window));
 	p.setOpacity(1);
 
@@ -311,12 +388,16 @@ RemoteAccessWidget::RemoteAccessWidget(const ComputerControlInterface::Pointer& 
 	connect(m_vncView, &VncViewWidget::mouseAtBorder, m_toolBar, &RemoteAccessWidgetToolBar::appear);
 	connect(m_vncView, &VncViewWidget::sizeHintChanged, this, &RemoteAccessWidget::updateSize);
 
+	auto* toggleToolbarShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")), this);
+	connect(toggleToolbarShortcut, &QShortcut::activated, m_toolBar, &RemoteAccessWidgetToolBar::toggleVisible);
+
 	showMaximized();
 	VeyonCore::platform().coreFunctions().raiseWindow(this, false);
 
 	showNormal();
 
 	updateSize();
+	updateLayout();
 
 	setViewOnly(startViewOnly);
 }
@@ -433,10 +514,33 @@ void RemoteAccessWidget::leaveEvent(QEvent* event)
 
 
 
+void RemoteAccessWidget::updateLayout()
+{
+	if (m_toolBar == nullptr || m_vncView == nullptr)
+	{
+		return;
+	}
+
+	m_toolBar->setFixedSize(width(), m_toolBar->height());
+	if (m_toolBar->isPinned())
+	{
+		const int barHeight = m_toolBar->height();
+		m_vncView->move(0, barHeight);
+		m_vncView->setFixedSize(width(), qMax(1, height() - barHeight));
+	}
+	else
+	{
+		m_vncView->move(0, 0);
+		m_vncView->setFixedSize(size());
+	}
+	m_toolBar->raise();
+}
+
+
+
 void RemoteAccessWidget::resizeEvent(QResizeEvent* event)
 {
-	m_vncView->setFixedSize(size());
-	m_toolBar->setFixedSize(width(), m_toolBar->height());
+	updateLayout();
 
 	QWidget::resizeEvent(event);
 }

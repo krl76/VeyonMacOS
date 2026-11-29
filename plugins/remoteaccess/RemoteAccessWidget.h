@@ -27,6 +27,9 @@ public:
 
 	void appear();
 	void disappear();
+	void setPinned(bool pinned);
+	bool isPinned() const { return m_pinned; }
+	void toggleVisible();
 	void updateControls(bool viewOnly);
 	void updateScreenSelectActions(int newScreen);
 
@@ -44,6 +47,7 @@ private:
 	RemoteAccessWidget* m_parent;
 	QTimeLine m_showHideTimeLine;
 
+	ToolButton* m_pinButton;
 	ToolButton* m_viewOnlyButton;
 	ToolButton* m_selectScreenButton;
 	ToolButton* m_sendShortcutButton;
@@ -52,8 +56,9 @@ private:
 	ToolButton* m_exitButton;
 
 	QActionGroup* m_screenSelectActions{nullptr};
+	bool m_pinned{false};
 
-	static constexpr int ShowHideAnimationDuration = 300;
+	static constexpr int ShowHideAnimationDuration = 200;
 	static constexpr int DisappearDelay = 500;
 };
 
@@ -77,6 +82,7 @@ public:
 	void toggleFullScreen(bool);
 	void setViewOnly(bool viewOnly);
 	void takeScreenshot();
+	void updateLayout();
 
 protected:
 	bool eventFilter(QObject* object, QEvent* event) override;
