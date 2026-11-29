@@ -252,8 +252,9 @@ void BuiltinDirectoryConfigurationPage::moveComputerDown()
 
 void BuiltinDirectoryConfigurationPage::scanNetwork()
 {
-	// Ensure a location exists and is selected so discovered computers have a target location
-	if (currentLocationObject().uid().isNull())
+	// Ensure a real location exists and is selected so discovered computers have a valid parent location
+	// (Note: default-constructed NetworkObject() has a non-null v5 UUID with Type::None)
+	if (currentLocationObject().type() != NetworkObject::Type::Location)
 	{
 		if (ui->locationTableWidget->rowCount() == 0)
 		{
@@ -265,11 +266,12 @@ void BuiltinDirectoryConfigurationPage::scanNetwork()
 		}
 	}
 
-	const auto currentLocationUid = currentLocationObject().uid();
-	if (currentLocationUid.isNull())
+	const auto currentLocation = currentLocationObject();
+	if (currentLocation.type() != NetworkObject::Type::Location)
 	{
 		return;
 	}
+	const auto currentLocationUid = currentLocation.uid();
 
 	QSet<QString> existingAddresses;
 	const auto networkObjects = m_configuration.networkObjects();
