@@ -352,54 +352,75 @@ fi
 hdiutil create \
     -volname "${VOL_NAME}" \
     -srcfolder "${DMG_STAGING}" \
+    -fs HFS+ \
+    -fsargs "-c c=64,a=16,e=16" \
     -ov \
     -format UDRW \
     -size 400m \
     "${DMG_RW}"
 
 # Style Finder window inside the DMG (best-effort; skipped gracefully on headless CI if Finder isn't running)
+# Detach any existing mounts of the same volume name so the .DS_Store background alias resolves cleanly
+for existing_vol in "/Volumes/${VOL_NAME}" "/Volumes/${VOL_NAME}"\ *; do
+    if [[ -d "${existing_vol}" ]]; then
+        hdiutil detach -force "${existing_vol}" >/dev/null 2>&1 || true
+    fi
+done
+
 ATTACH_OUT="$(hdiutil attach -readwrite -noverify -noautoopen "${DMG_RW}")"
 DMG_DEV="$(echo "${ATTACH_OUT}" | awk '/^\/dev\//{print $1; exit}')"
 MOUNT_DIR="$(echo "${ATTACH_OUT}" | awk -F'\t' '/\/Volumes\//{print $NF; exit}')"
 sleep 1
 
 chflags hidden "${MOUNT_DIR}/.background" 2>/dev/null || true
+chflags hidden "${MOUNT_DIR}/.fseventsd" 2>/dev/null || true
 
 BG_FILE="background.tiff"
 [[ ! -f "${MOUNT_DIR}/.background/${BG_FILE}" ]] && BG_FILE="background.png"
 
 osascript <<EOF || true
 tell application "Finder"
-    set volItem to (POSIX file "${MOUNT_DIR}" as alias)
-    open volItem
-    set win to container window of volItem
-    set current view of win to icon view
-    set toolbar visible of win to false
-    set statusbar visible of win to false
-    set the bounds of win to {200, 140, 860, 592}
-    set viewOptions to the icon view options of win
-    set arrangement of viewOptions to not arranged
-    set icon size of viewOptions to 84
-    set text size of viewOptions to 13
-    set background picture of viewOptions to (POSIX file "${MOUNT_DIR}/.background/${BG_FILE}" as alias)
-    set position of item "Veyon Master.app" of win to {120, 228}
-    set position of item "Veyon Configurator.app" of win to {255, 228}
-    set position of item "Applications" of win to {528, 228}
-    try
-        set position of item ".background" of win to {1200, 1200}
-    end try
-    try
-        set position of item ".fseventsd" of win to {1200, 1200}
-    end try
-    close win
-    open volItem
-    update volItem without registering applications
-    delay 1
-    close (container window of volItem)
+    tell disk "${VOL_NAME}"
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set the bounds of container window to {200, 140, 860, 592}
+        set viewOptions to the icon view options of container window
+        set arrangement of viewOptions to not arranged
+        set icon size of viewOptions to 84
+        set text size of viewOptions to 13
+        set background picture of viewOptions to file ".background:${BG_FILE}"
+        set position of item "Veyon Master.app" of container window to {120, 228}
+        set position of item "Veyon Configurator.app" of container window to {255, 228}
+        set position of item "Applications" of container window to {528, 228}
+        try
+            set position of item ".background" of container window to {1200, 1200}
+        end try
+        try
+            set position of item ".fseventsd" of container window to {1200, 1200}
+        end try
+        update without registering applications
+        delay 2
+        close
+        open
+        delay 2
+        close
+    end tell
 end tell
 EOF
 
+# Wait for Finder to flush .DS_Store to disk before detaching
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if [[ -s "${MOUNT_DIR}/.DS_Store" ]]; then
+        break
+    fi
+    sleep 0.5
+done
+
+bless --folder "${MOUNT_DIR}" --openfolder "${MOUNT_DIR}" 2>/dev/null || true
 sync
+sleep 1
 hdiutil detach "${DMG_DEV}" >/dev/null 2>&1 || { sleep 1; hdiutil detach -force "${DMG_DEV}" >/dev/null; }
 hdiutil convert "${DMG_RW}" -format UDZO -imagekey zlib-level=9 -o "${DMG_PATH}" >/dev/null
 rm -rf "${DMG_STAGING}" "${DMG_RW}"
