@@ -21,6 +21,9 @@
 #include "Filesystem.h"
 #include "HostAddress.h"
 #include "Logger.h"
+#ifdef Q_OS_MACOS
+#include "MacOsTheme.h"
+#endif
 #include "NetworkObjectDirectoryManager.h"
 #include "PasswordDialog.h"
 #include "PlatformCoreFunctions.h"
@@ -603,6 +606,29 @@ void VeyonCore::initUi()
 	auto app = qobject_cast<QApplication*>(QCoreApplication::instance());
 	if (app)
 	{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+		switch (config().uiColorScheme())
+		{
+		case UiColorScheme::Dark:
+			QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+			break;
+		case UiColorScheme::Light:
+			QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+			break;
+		default:
+			break;
+		}
+#endif
+
+#ifdef Q_OS_MACOS
+		MacOsTheme::apply(app, useDarkMode());
+		if (auto* hints = QGuiApplication::styleHints())
+		{
+			connect(hints, &QStyleHints::colorSchemeChanged, this, [app]() {
+				MacOsTheme::apply(app, useDarkMode());
+			});
+		}
+#else
 		if (m_config->uiStyle() == UiStyle::Fusion)
 		{
 			app->setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
@@ -618,19 +644,6 @@ void VeyonCore::initUi()
 		toolTipPalette.setColor(QPalette::ToolTipBase, toolTipBackgroundColor);
 		toolTipPalette.setColor(QPalette::ToolTipText, Qt::white);
 		QToolTip::setPalette(toolTipPalette);
-
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-		switch (config().uiColorScheme())
-		{
-		case UiColorScheme::Dark:
-			QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
-			break;
-		case UiColorScheme::Light:
-			QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
-			break;
-		default:
-			break;
-		}
 #endif
 	}
 }

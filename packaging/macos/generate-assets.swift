@@ -363,6 +363,188 @@ func generateDmgBackground(to path2x: String, to1x path1x: String, version: Stri
     savePNG(rep1x, to: path1x)
 }
 
+func generateMacOsSplash(to path2x: String, dark: Bool, version: String) {
+    // 1240x700 canvas @2x (620x350 logical) with soft drop shadow around a 1120x580 rounded card
+    let canvasW: CGFloat = 1240
+    let canvasH: CGFloat = 700
+    let (rep, ctx) = createBitmapContext(width: Int(canvasW), height: Int(canvasH))
+
+    let padX: CGFloat = 60
+    let padY: CGFloat = 60
+    let cardRect = CGRect(x: padX, y: padY, width: canvasW - padX * 2, height: canvasH - padY * 2)
+    let cardRadius: CGFloat = 44
+    let cardPath = CGPath(roundedRect: cardRect, cornerWidth: cardRadius, cornerHeight: cardRadius, transform: nil)
+
+    // Soft macOS floating window shadow
+    ctx.saveGState()
+    ctx.setShadow(
+        offset: CGSize(width: 0, height: -18),
+        blur: 42,
+        color: CGColor(red: 0, green: 0, blue: 0, alpha: dark ? 0.55 : 0.24)
+    )
+    ctx.setFillColor(dark ? CGColor(red: 0.10, green: 0.12, blue: 0.15, alpha: 1.0)
+                          : CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
+    ctx.addPath(cardPath)
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    // Card surface gradient + subtle ambient radial cyan glow behind the logo
+    ctx.saveGState()
+    ctx.addPath(cardPath)
+    ctx.clip()
+
+    let topBg = dark ? CGColor(red: 0.14, green: 0.16, blue: 0.20, alpha: 1.0)
+                     : CGColor(red: 1.00, green: 1.00, blue: 1.00, alpha: 1.0)
+    let botBg = dark ? CGColor(red: 0.09, green: 0.11, blue: 0.14, alpha: 1.0)
+                     : CGColor(red: 0.94, green: 0.96, blue: 0.99, alpha: 1.0)
+    let bgGrad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [topBg, botBg] as CFArray, locations: [0.0, 1.0])!
+    ctx.drawLinearGradient(bgGrad, start: CGPoint(x: cardRect.minX, y: cardRect.maxY), end: CGPoint(x: cardRect.maxX, y: cardRect.minY), options: [])
+
+    // Subtle ambient cyan glow on the left behind icon
+    let glowCenter = CGPoint(x: cardRect.minX + 250, y: cardRect.midY + 25)
+    let glowGrad = CGGradient(
+        colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        colors: [
+            CGColor(red: 0.05, green: 0.65, blue: 0.91, alpha: dark ? 0.26 : 0.15),
+            CGColor(red: 0.05, green: 0.65, blue: 0.91, alpha: 0.0)
+        ] as CFArray,
+        locations: [0.0, 1.0]
+    )!
+    ctx.drawRadialGradient(glowGrad, startCenter: glowCenter, startRadius: 10, endCenter: glowCenter, endRadius: 340, options: [])
+
+    // Top subtle accent hairline bar
+    let accentGrad = CGGradient(
+        colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        colors: [
+            CGColor(red: 0.04, green: 0.68, blue: 0.89, alpha: 1.0),
+            CGColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 1.0),
+            CGColor(red: 0.01, green: 0.52, blue: 0.78, alpha: 1.0)
+        ] as CFArray,
+        locations: [0.0, 0.5, 1.0]
+    )!
+    ctx.saveGState()
+    ctx.clip(to: CGRect(x: cardRect.minX, y: cardRect.maxY - 8, width: cardRect.width, height: 8))
+    ctx.drawLinearGradient(accentGrad, start: CGPoint(x: cardRect.minX, y: 0), end: CGPoint(x: cardRect.maxX, y: 0), options: [])
+    ctx.restoreGState()
+
+    // Draw our macOS squircle Veyon Master icon on the left side of the card
+    let iconSize: CGFloat = 240
+    let iconRect = CGRect(x: cardRect.minX + 120, y: cardRect.midY - iconSize / 2 + 24, width: iconSize, height: iconSize)
+    let iconRadius = iconSize * 0.2237
+    let iconPath = CGPath(roundedRect: iconRect, cornerWidth: iconRadius, cornerHeight: iconRadius, transform: nil)
+
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 28, color: CGColor(red: 0.0, green: 0.35, blue: 0.55, alpha: 0.40))
+    ctx.setFillColor(CGColor(red: 0.00, green: 0.44, blue: 0.68, alpha: 1.0))
+    ctx.addPath(iconPath)
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    ctx.saveGState()
+    ctx.addPath(iconPath)
+    ctx.clip()
+    let iconGrad = CGGradient(
+        colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        colors: [
+            CGColor(red: 0.05, green: 0.70, blue: 0.92, alpha: 1.0),
+            CGColor(red: 0.00, green: 0.44, blue: 0.69, alpha: 1.0)
+        ] as CFArray,
+        locations: [0.0, 1.0]
+    )!
+    ctx.drawLinearGradient(iconGrad, start: CGPoint(x: iconRect.minX, y: iconRect.maxY), end: CGPoint(x: iconRect.maxX, y: iconRect.minY), options: [])
+    drawVeyonEye(
+        in: ctx,
+        center: CGPoint(x: iconRect.midX, y: iconRect.midY),
+        radius: iconSize * 0.33,
+        ringColor: CGColor(red: 1, green: 1, blue: 1, alpha: 1),
+        pupilBgColor: CGColor(red: 0.02, green: 0.56, blue: 0.80, alpha: 1.0)
+    )
+    ctx.restoreGState()
+
+    // Crisp Apple SF Pro typography on the right
+    let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = nsCtx
+
+    let textX = iconRect.maxX + 64
+    let primaryColor = dark ? NSColor(calibratedRed: 0.95, green: 0.96, blue: 0.98, alpha: 1.0)
+                            : NSColor(calibratedRed: 0.10, green: 0.13, blue: 0.18, alpha: 1.0)
+    let secondaryColor = dark ? NSColor(calibratedRed: 0.62, green: 0.67, blue: 0.74, alpha: 1.0)
+                              : NSColor(calibratedRed: 0.38, green: 0.44, blue: 0.52, alpha: 1.0)
+    let mutedColor = dark ? NSColor(calibratedRed: 0.47, green: 0.52, blue: 0.59, alpha: 1.0)
+                          : NSColor(calibratedRed: 0.48, green: 0.53, blue: 0.60, alpha: 1.0)
+
+    let titleStr = NSAttributedString(string: "Veyon", attributes: [
+        .font: NSFont.systemFont(ofSize: 96, weight: .semibold),
+        .foregroundColor: primaryColor
+    ])
+    let titleY = cardRect.midY + 26
+    titleStr.draw(at: NSPoint(x: textX, y: titleY))
+
+    // Modern pill badge "macOS" next to "Veyon"
+    let badgeText = NSAttributedString(string: "macOS", attributes: [
+        .font: NSFont.systemFont(ofSize: 28, weight: .semibold),
+        .foregroundColor: NSColor(calibratedRed: 0.22, green: 0.78, blue: 0.98, alpha: 1.0)
+    ])
+    let badgeSize = badgeText.size()
+    let badgeRect = CGRect(x: textX + titleStr.size().width + 22, y: titleY + 34, width: badgeSize.width + 36, height: badgeSize.height + 16)
+    let badgePath = CGPath(roundedRect: badgeRect, cornerWidth: badgeRect.height / 2, cornerHeight: badgeRect.height / 2, transform: nil)
+    ctx.setFillColor(CGColor(red: 0.05, green: 0.65, blue: 0.91, alpha: dark ? 0.20 : 0.14))
+    ctx.addPath(badgePath)
+    ctx.fillPath()
+    ctx.setStrokeColor(CGColor(red: 0.05, green: 0.65, blue: 0.91, alpha: 0.45))
+    ctx.setLineWidth(2)
+    ctx.addPath(badgePath)
+    ctx.strokePath()
+    badgeText.draw(at: NSPoint(x: badgeRect.minX + 18, y: badgeRect.minY + 8))
+
+    // Subtitle & version
+    let subStr = NSAttributedString(string: "Classroom Management  •  v\(version)", attributes: [
+        .font: NSFont.systemFont(ofSize: 30, weight: .regular),
+        .foregroundColor: secondaryColor
+    ])
+    subStr.draw(at: NSPoint(x: textX + 2, y: titleY - 46))
+
+    let loadingStr = NSAttributedString(string: "Starting Veyon Master...", attributes: [
+        .font: NSFont.systemFont(ofSize: 23, weight: .medium),
+        .foregroundColor: NSColor(calibratedRed: 0.14, green: 0.68, blue: 0.90, alpha: 1.0)
+    ])
+    loadingStr.draw(at: NSPoint(x: textX + 2, y: titleY - 96))
+
+    // Subtle divider + footer attribution (clean GPLv2+ & trademark attribution)
+    let footerBarH: CGFloat = 76
+    ctx.setStrokeColor(dark ? CGColor(red: 1, green: 1, blue: 1, alpha: 0.08)
+                            : CGColor(red: 0, green: 0, blue: 0, alpha: 0.08))
+    ctx.setLineWidth(2)
+    ctx.move(to: CGPoint(x: cardRect.minX + 44, y: cardRect.minY + footerBarH))
+    ctx.addLine(to: CGPoint(x: cardRect.maxX - 44, y: cardRect.minY + footerBarH))
+    ctx.strokePath()
+
+    let footLeft = NSAttributedString(string: "Community macOS Port  •  Based on Veyon (© Veyon Solutions, GPLv2+)", attributes: [
+        .font: NSFont.systemFont(ofSize: 21, weight: .regular),
+        .foregroundColor: mutedColor
+    ])
+    let footRight = NSAttributedString(string: "veyon.io", attributes: [
+        .font: NSFont.systemFont(ofSize: 21, weight: .medium),
+        .foregroundColor: mutedColor
+    ])
+    let footY = cardRect.minY + (footerBarH - footLeft.size().height) / 2.0
+    footLeft.draw(at: NSPoint(x: cardRect.minX + 44, y: footY))
+    footRight.draw(at: NSPoint(x: cardRect.maxX - footRight.size().width - 44, y: footY))
+
+    NSGraphicsContext.restoreGraphicsState()
+
+    // Crisp outer glass border
+    ctx.setStrokeColor(dark ? CGColor(red: 1, green: 1, blue: 1, alpha: 0.14)
+                            : CGColor(red: 0, green: 0, blue: 0, alpha: 0.10))
+    ctx.setLineWidth(2)
+    ctx.addPath(cardPath)
+    ctx.strokePath()
+    ctx.restoreGState()
+
+    savePNG(rep, to: path2x)
+}
+
 // Entrypoint
 let args = CommandLine.arguments
 let outDir = args.count > 1 ? args[1] : "."
@@ -373,6 +555,8 @@ try! FileManager.default.createDirectory(atPath: outDir, withIntermediateDirecto
 generateMasterIcon(to: "\(outDir)/VeyonMaster.png")
 generateConfiguratorIcon(to: "\(outDir)/VeyonConfigurator.png")
 generateSplashScreen(to: "\(outDir)/splash@2x.png", to1x: "\(outDir)/splash.png")
+generateMacOsSplash(to: "\(outDir)/splash-macos-dark@2x.png", dark: true, version: version)
+generateMacOsSplash(to: "\(outDir)/splash-macos-light@2x.png", dark: false, version: version)
 generateDmgBackground(to: "\(outDir)/dmg-bg@2x.png", to1x: "\(outDir)/dmg-bg.png", version: version)
 
-print("Generated macOS icons, Retina splash screen, and DMG background in \(outDir)")
+print("Generated macOS icons, Retina splash screens, and DMG background in \(outDir)")

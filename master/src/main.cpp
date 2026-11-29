@@ -27,7 +27,10 @@ int main(int argc, char** argv)
 #endif
 
 #ifdef Q_OS_MACOS
-	QPixmap splashPixmap(QStringLiteral(":/master/splash@2x.png"));
+	const auto splashPath = VeyonCore::useDarkMode()
+		? QStringLiteral(":/master/splash-macos-dark@2x.png")
+		: QStringLiteral(":/master/splash-macos-light@2x.png");
+	QPixmap splashPixmap(splashPath);
 	if (splashPixmap.isNull())
 	{
 		splashPixmap = QPixmap(QStringLiteral(":/master/splash.png"));
@@ -36,7 +39,8 @@ int main(int argc, char** argv)
 	{
 		splashPixmap.setDevicePixelRatio(2.0);
 	}
-	QSplashScreen splashScreen(splashPixmap);
+	QSplashScreen splashScreen(splashPixmap, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+	splashScreen.setAttribute(Qt::WA_TranslucentBackground);
 #else
 	QSplashScreen splashScreen(QPixmap(QStringLiteral(":/master/splash.png")));
 #endif

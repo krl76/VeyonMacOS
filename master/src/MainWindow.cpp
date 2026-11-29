@@ -111,8 +111,12 @@ MainWindow::MainWindow(VeyonMaster& masterCore, QWidget* parent) :
 	QList<int> splitterSizes;
 	for (auto* splitter : {slideshowSpotlightSplitter, monitoringSplitter, mainSplitter})
 	{
+#ifdef Q_OS_MACOS
+		splitter->setHandleWidth(3);
+#else
 		splitter->setHandleWidth(7);
 		splitter->setStyleSheet(QStringLiteral("QSplitter::handle:hover{background-color:#66a0b3;}"));
+#endif
 
 		splitter->installEventFilter(this);
 
