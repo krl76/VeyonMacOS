@@ -321,10 +321,11 @@ func generateDmgBackground(to path2x: String, to1x path1x: String, version: Stri
     title.draw(at: NSPoint(x: (w - title.size().width) / 2.0, y: h - 102))
     sub.draw(at: NSPoint(x: (w - sub.size().width) / 2.0, y: h - 148))
 
-    // Subtle rounded drop zone cards for visual clarity
-    let leftCard = CGPath(roundedRect: CGRect(x: 90, y: 120, width: 520, height: 500), cornerWidth: 36, cornerHeight: 36, transform: nil)
-    let rightCard = CGPath(roundedRect: CGRect(x: 790, y: 120, width: 440, height: 500), cornerWidth: 36, cornerHeight: 36, transform: nil)
-    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.65))
+    // Subtle rounded drop zone cards for visual clarity (660x420 logical -> 1320x840 @2x)
+    // Left card holds Veyon Master + Veyon Configurator side-by-side; right card holds Applications
+    let leftCard = CGPath(roundedRect: CGRect(x: 68, y: 120, width: 610, height: 500), cornerWidth: 36, cornerHeight: 36, transform: nil)
+    let rightCard = CGPath(roundedRect: CGRect(x: 862, y: 120, width: 390, height: 500), cornerWidth: 36, cornerHeight: 36, transform: nil)
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.70))
     ctx.addPath(leftCard)
     ctx.fillPath()
     ctx.addPath(rightCard)
@@ -336,10 +337,10 @@ func generateDmgBackground(to path2x: String, to1x path1x: String, version: Stri
     ctx.addPath(rightCard)
     ctx.strokePath()
 
-    // Crisp arrow between left apps and right Applications folder
+    // Crisp arrow centered vertically with the icons (y = 370 in CG coords = 235 logical from top)
     let arrowY: CGFloat = 370
-    let arrowStartX: CGFloat = 645
-    let arrowEndX: CGFloat = 755
+    let arrowStartX: CGFloat = 716
+    let arrowEndX: CGFloat = 824
     ctx.setStrokeColor(accentBlue)
     ctx.setLineWidth(12)
     ctx.setLineCap(.round)
