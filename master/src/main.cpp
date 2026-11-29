@@ -26,7 +26,20 @@ int main(int argc, char** argv)
 	}
 #endif
 
+#ifdef Q_OS_MACOS
+	QPixmap splashPixmap(QStringLiteral(":/master/splash@2x.png"));
+	if (splashPixmap.isNull())
+	{
+		splashPixmap = QPixmap(QStringLiteral(":/master/splash.png"));
+	}
+	else
+	{
+		splashPixmap.setDevicePixelRatio(2.0);
+	}
+	QSplashScreen splashScreen(splashPixmap);
+#else
 	QSplashScreen splashScreen(QPixmap(QStringLiteral(":/master/splash.png")));
+#endif
 	splashScreen.show();
 
 	if (MainWindow::initAuthentication() == false ||

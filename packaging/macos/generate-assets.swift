@@ -208,7 +208,7 @@ func generateSplashScreen(to path2x: String, to1x path1x: String) {
     // Veyon signature cyan-blue top & bottom bars
     let barColor = CGColor(red: 0.00, green: 0.56, blue: 0.75, alpha: 1.0) // #008FBF
     let topBarH: CGFloat = 32
-    let botBarH: CGFloat = 52
+    let botBarH: CGFloat = 60
     ctx.setFillColor(barColor)
     ctx.fill(CGRect(x: 0, y: h - topBarH, width: w, height: topBarH))
     ctx.fill(CGRect(x: 0, y: 0, width: w, height: botBarH))
@@ -269,7 +269,7 @@ func generateSplashScreen(to path2x: String, to1x path1x: String) {
     ]
     let copyStr = NSAttributedString(string: "Copyright © 2004–2026 Veyon Solutions", attributes: footAttrs)
     let urlStr = NSAttributedString(string: "veyon.io", attributes: footAttrs)
-    let footY = (botBarH - copyStr.size().height) / 2.0
+    let footY = (botBarH - copyStr.size().height) / 2.0 + 3.0
     copyStr.draw(at: NSPoint(x: 28, y: footY))
     urlStr.draw(at: NSPoint(x: w - urlStr.size().width - 28, y: footY))
 

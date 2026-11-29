@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QActionGroup>
+#include <QCheckBox>
 #include <QCloseEvent>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QLabel>
+#include <QLocale>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
@@ -14,6 +19,7 @@
 #include <QShortcut>
 #include <QSettings>
 #include <QTimer>
+#include <QVBoxLayout>
 
 #include "AboutDialog.h"
 #include "Configuration/JsonStore.h"
@@ -21,6 +27,7 @@
 #include "ConfigurationManager.h"
 #include "ConfigurationPagePluginInterface.h"
 #include "MainWindow.h"
+#include "PlatformFilesystemFunctions.h"
 #include "PluginManager.h"
 #include "VeyonConfiguration.h"
 
@@ -76,6 +83,13 @@ MainWindow::MainWindow(QWidget* parent) :
 
 	connect(ui->actionAboutQt, &QAction::triggered, QApplication::instance(), &QApplication::aboutQt);
 
+	auto* quickStartAction = new QAction(
+		QLocale().language() == QLocale::Russian ? QStringLiteral("Быстрый старт...") : tr("Quick Start Guide..."),
+		this);
+	connect(quickStartAction, &QAction::triggered, this, [this]() { showQuickStartGuide(false); });
+	ui->menu_Help->insertAction(ui->actionAboutVeyon, quickStartAction);
+	ui->menu_Help->insertSeparator(ui->actionAboutVeyon);
+
 	connect(&VeyonCore::config(), &VeyonConfiguration::configurationChanged, this, &MainWindow::configurationChanged);
 
 	connect(ui->configPages, &QStackedWidget::currentChanged, this, [this]() {
@@ -87,6 +101,10 @@ MainWindow::MainWindow(QWidget* parent) :
 		   ui->generalConfigurationPage->minimumSizeHint().height());
 
 	updateView();
+
+#ifdef Q_OS_MACOS
+	QTimer::singleShot(150, this, [this]() { showQuickStartGuide(true); });
+#endif
 }
 
 
@@ -283,6 +301,91 @@ void MainWindow::resetConfiguration()
 void MainWindow::aboutVeyon()
 {
 	AboutDialog(this).exec();
+}
+
+
+
+void MainWindow::showQuickStartGuide(bool onlyIfFirstRun)
+{
+	const auto statePath = VeyonCore::platform().filesystemFunctions().personalAppDataPath() + QStringLiteral("/ConfiguratorUi.ini");
+	QSettings uiState(statePath, QSettings::IniFormat);
+
+	if (onlyIfFirstRun && uiState.value(QStringLiteral("QuickStartShown"), false).toBool())
+	{
+		return;
+	}
+
+	const bool isRu = (QLocale().language() == QLocale::Russian);
+
+	QDialog dialog(this);
+	dialog.setWindowTitle(isRu ? QStringLiteral("Быстрый старт — Veyon для macOS")
+							   : QStringLiteral("Quick Start — Veyon for macOS"));
+	dialog.setMinimumWidth(520);
+
+	auto* layout = new QVBoxLayout(&dialog);
+	layout->setSpacing(12);
+	layout->setContentsMargins(20, 18, 20, 16);
+
+	auto* titleLabel = new QLabel(
+		isRu ? QStringLiteral("<h2 style='margin:0; color:#0AAEE3;'>Быстрая настройка класса (macOS ↔ Windows)</h2>")
+			 : QStringLiteral("<h2 style='margin:0; color:#0AAEE3;'>Quick Classroom Setup (macOS ↔ Windows)</h2>"),
+		&dialog);
+	layout->addWidget(titleLabel);
+
+	auto* bodyLabel = new QLabel(&dialog);
+	bodyLabel->setWordWrap(true);
+	bodyLabel->setTextFormat(Qt::RichText);
+	bodyLabel->setText(isRu
+		? QStringLiteral(
+			"<p>Чтобы подключить учебные Windows-компьютеры к этому Mac, выполните 4 шага:</p>"
+			"<ol style='margin-top:6px; margin-bottom:8px; padding-left:20px;'>"
+			"<li style='margin-bottom:8px;'><b>Включите аутентификацию по ключу:</b><br>"
+			"Откройте раздел <b>Главное → Аутентификация</b> и выберите <i>«Аутентификация по файлу ключа»</i>.</li>"
+			"<li style='margin-bottom:8px;'><b>Создайте и передайте ключ на Windows:</b><br>"
+			"В разделе <b>Ключи аутентификации</b> нажмите <i>«Создать пару ключей»</i>, затем выделите <b>открытый (public)</b> ключ и нажмите <i>«Экспортировать ключ»</i>.<br>"
+			"На каждом учебном Windows-ПК в Veyon Configurator выберите аутентификацию по ключу и импортируйте этот <code>*_public_key.pem</code> файл.</li>"
+			"<li style='margin-bottom:8px;'><b>Найдите компьютеры в сети:</b><br>"
+			"Перейдите в <b>Места и компьютеры</b>, нажмите <b>«Найти в сети...»</b>, отметьте найденные ПК и нажмите <b>Apply</b> внизу окна.</li>"
+			"<li><b>Запустите Veyon Master:</b><br>"
+			"Откройте <b>Veyon Master</b> из папки Программы (при первом запросе macOS разрешите доступ к <i>Локальной сети</i>).</li>"
+			"</ol>"
+			"<p style='opacity:0.8;'><i>Эту инструкцию всегда можно открыть снова через меню <b>Справка → Быстрый старт...</b></i></p>")
+		: QStringLiteral(
+			"<p>Follow these 4 steps to connect Windows/Linux student computers to this Mac:</p>"
+			"<ol style='margin-top:6px; margin-bottom:8px; padding-left:20px;'>"
+			"<li style='margin-bottom:8px;'><b>Enable Key File Authentication:</b><br>"
+			"Go to <b>General → Authentication</b> and choose <i>Key file authentication</i>.</li>"
+			"<li style='margin-bottom:8px;'><b>Create &amp; share your public key:</b><br>"
+			"Open <b>Authentication keys</b>, click <i>Create key pair</i>, then select the <b>public</b> key and click <i>Export key</i>.<br>"
+			"On each student Windows PC, open Veyon Configurator, select Key file authentication, and import the exported <code>*_public_key.pem</code> file.</li>"
+			"<li style='margin-bottom:8px;'><b>Discover classroom computers:</b><br>"
+			"Open <b>Locations &amp; computers</b>, click <b>Scan network...</b>, select your student PCs, and click <b>Apply</b>.</li>"
+			"<li><b>Launch Veyon Master:</b><br>"
+			"Open <b>Veyon Master</b> from Applications (click <i>Allow</i> when macOS asks for <i>Local Network</i> permission).</li>"
+			"</ol>"
+			"<p style='opacity:0.8;'><i>You can reopen this guide anytime via <b>Help → Quick Start Guide...</b></i></p>"));
+	layout->addWidget(bodyLabel);
+
+	auto* dontShowAgain = new QCheckBox(
+		isRu ? QStringLiteral("Больше не показывать при запуске")
+			 : QStringLiteral("Don't show again on startup"),
+		&dialog);
+	dontShowAgain->setChecked(true);
+	layout->addWidget(dontShowAgain);
+
+	auto* buttons = new QDialogButtonBox(&dialog);
+	auto* okButton = buttons->addButton(isRu ? QStringLiteral("Понятно") : QStringLiteral("Got it"), QDialogButtonBox::AcceptRole);
+	okButton->setDefault(true);
+	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+	layout->addWidget(buttons);
+
+	dialog.exec();
+
+	if (dontShowAgain->isChecked())
+	{
+		QDir().mkpath(VeyonCore::platform().filesystemFunctions().personalAppDataPath());
+		uiState.setValue(QStringLiteral("QuickStartShown"), true);
+	}
 }
 
 

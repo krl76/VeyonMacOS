@@ -31,6 +31,7 @@ private Q_SLOTS:
 	void saveSettingsToFile();
 	void resetConfiguration();
 	void aboutVeyon();
+	void showQuickStartGuide(bool onlyIfFirstRun = false);
 
 private:
 	void updateSizes();
