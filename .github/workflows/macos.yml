@@ -1,0 +1,53 @@
+name: Build macOS DMG
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies via Homebrew
+        run: |
+          brew install cmake ninja pkgconf qtbase qt5compat qttools qtsvg qthttpserver qca libpng jpeg-turbo lzo openldap cyrus-sasl
+
+      - name: Build and package macOS apps & DMG
+        run: |
+          ./packaging/macos/build-macos.sh
+
+      - name: Smoke test bundled veyon-cli
+        run: |
+          "./dist/macos/Veyon Master.app/Contents/MacOS/veyon-cli" about
+          "./dist/macos/Veyon Master.app/Contents/MacOS/veyon-cli" plugin list
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyon-macos-${{ matrix.arch }}
+          path: dist/macos/*.dmg
+
+      - name: Attach DMG to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/macos/*.dmg
