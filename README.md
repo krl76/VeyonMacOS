@@ -19,6 +19,7 @@ This port is focused on the **Teacher / Master workstation on macOS** managing *
 | --- | :---: | --- |
 | **Veyon Master** (Live classroom monitoring) | ✅ Working | Native Qt 6 + `libjpeg-turbo` VNC client |
 | **Veyon Configurator** (Rooms, computers, settings) | ✅ Working | Stores config in `~/Library/Application Support/Veyon/Veyon.conf` |
+| **Built-in LAN Network Scanner** (Auto-discover PCs) | ✅ Working | Finds Veyon PCs on your subnet + resolves hostname & MAC |
 | **Veyon CLI** (`veyon-cli`) | ✅ Working | Bundled inside `Veyon Master.app/Contents/MacOS/veyon-cli` |
 | **Key File Authentication** (RSA 4096-bit) | ✅ Working | Recommended method for macOS Master ↔ Windows Clients |
 | **Remote View & Remote Control** | ✅ Working | Full mouse & keyboard control of Windows/Linux PCs |
@@ -57,7 +58,7 @@ This port is focused on the **Teacher / Master workstation on macOS** managing *
    - Select the **public** key (`teacher/public`) and click **Export key** to save `teacher_public_key.pem` (e.g. to a USB drive or shared folder).
 4. Go to **Locations & computers**:
    - Add a location (classroom name, e.g. `Room 101`).
-   - Add each Windows computer with its hostname or local IP address (e.g. `192.168.1.20`), and optionally its MAC address for Wake-on-LAN.
+   - Click **Scan network...** to automatically discover all Windows/Linux PCs running Veyon on your local subnet (with hostname & MAC address), or add computers manually with `+`.
 5. Click **Apply**.
 
 ### Step 2: On Each Windows Student Computer

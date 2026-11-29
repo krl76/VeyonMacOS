@@ -11,5 +11,7 @@ build_veyon_plugin(builtindirectory
 	BuiltinDirectoryConfiguration.h
 	BuiltinDirectoryConfigurationPage.h
 	BuiltinDirectory.h
+	NetworkDiscoveryDialog.cpp
+	NetworkDiscoveryDialog.h
 	builtindirectory.qrc
 	)

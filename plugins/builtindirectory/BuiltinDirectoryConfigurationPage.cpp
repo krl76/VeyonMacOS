@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QJsonObject>
+#include <QLocale>
+#include <QSet>
 
 #include "BuiltinDirectoryConfiguration.h"
 #include "BuiltinDirectoryConfigurationPage.h"
 #include "Configuration/UiMapping.h"
+#include "NetworkDiscoveryDialog.h"
 #include "NetworkObjectModel.h"
 #include "ObjectManager.h"
 
@@ -18,10 +21,18 @@ BuiltinDirectoryConfigurationPage::BuiltinDirectoryConfigurationPage(BuiltinDire
 {
 	ui->setupUi(this);
 
+	if (QLocale().language() == QLocale::Russian)
+	{
+		ui->scanNetworkButton->setText(QStringLiteral("Найти в сети..."));
+		ui->scanNetworkButton->setToolTip(QStringLiteral("Найти компьютеры с Veyon в локальной сети"));
+	}
+
 	populateLocations();
 
 	connect(ui->locationTableWidget, &QTableWidget::currentItemChanged,
 			this, &BuiltinDirectoryConfigurationPage::populateComputers);
+	connect(ui->scanNetworkButton, &QPushButton::clicked,
+			this, &BuiltinDirectoryConfigurationPage::scanNetwork);
 }
 
 
@@ -235,6 +246,68 @@ void BuiltinDirectoryConfigurationPage::moveComputerDown()
 
 	populateComputers();
 	ui->computerTableWidget->setCurrentCell(row + 1, 0);
+}
+
+
+
+void BuiltinDirectoryConfigurationPage::scanNetwork()
+{
+	// Ensure a location exists and is selected so discovered computers have a target location
+	if (currentLocationObject().uid().isNull())
+	{
+		if (ui->locationTableWidget->rowCount() == 0)
+		{
+			addLocation();
+		}
+		else
+		{
+			ui->locationTableWidget->setCurrentCell(0, 0);
+		}
+	}
+
+	const auto currentLocationUid = currentLocationObject().uid();
+	if (currentLocationUid.isNull())
+	{
+		return;
+	}
+
+	QSet<QString> existingAddresses;
+	const auto networkObjects = m_configuration.networkObjects();
+	for (const auto& value : networkObjects)
+	{
+		const NetworkObject obj(value.toObject());
+		if (obj.type() == NetworkObject::Type::Host && obj.parentUid() == currentLocationUid)
+		{
+			existingAddresses.insert(obj.hostAddress().trimmed());
+		}
+	}
+
+	NetworkDiscoveryDialog dialog(existingAddresses, this);
+	if (dialog.exec() != QDialog::Accepted)
+	{
+		return;
+	}
+
+	const auto discovered = dialog.selectedComputers();
+	if (discovered.isEmpty())
+	{
+		return;
+	}
+
+	ObjectManager<NetworkObject> objectManager(m_configuration.networkObjects());
+	for (const auto& computer : discovered)
+	{
+		objectManager.add(NetworkObject(NetworkObject::Type::Host,
+										objectManager.generateUniqueName(computer.name),
+										computer.hostAddress,
+										computer.macAddress,
+										{},
+										QUuid::createUuid(),
+										currentLocationUid));
+	}
+	m_configuration.setNetworkObjects(objectManager.objects());
+
+	populateComputers();
 }
 
 

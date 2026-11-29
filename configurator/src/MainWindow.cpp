@@ -286,8 +286,23 @@ void MainWindow::aboutVeyon()
 
 void MainWindow::updateSizes()
 {
-	ui->configPages->setMinimumSize(ui->scrollArea->width() - ui->scrollArea->verticalScrollBar()->width(),
-									ui->configPages->currentWidget()->minimumSizeHint().height());
+	auto* current = ui->configPages->currentWidget();
+	for (int i = 0; i < ui->configPages->count(); ++i)
+	{
+		auto* page = ui->configPages->widget(i);
+		const bool isCurrent = (page == current);
+		page->setSizePolicy(QSizePolicy::Expanding, isCurrent ? QSizePolicy::Expanding : QSizePolicy::Ignored);
+	}
+
+	if (current)
+	{
+		current->adjustSize();
+		const int viewportWidth = ui->scrollArea->viewport()->width();
+		const int viewportHeight = ui->scrollArea->viewport()->height();
+		const int targetHeight = qMax(current->minimumSizeHint().height(), viewportHeight - 20);
+		ui->configPages->setMinimumSize(viewportWidth, targetHeight);
+		ui->configPages->adjustSize();
+	}
 }
 
 
