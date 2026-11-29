@@ -399,16 +399,32 @@ rm -rf "${DMG_STAGING}" "${DMG_RW}"
 # Create native macOS .pkg installer wizard (double-click -> Continue -> Install)
 PKG_ROOT="${OUT_DIR}/pkg-root"
 PKG_COMPONENT="${OUT_DIR}/veyon-component.pkg"
+PKG_PLIST="${OUT_DIR}/components.plist"
 PKG_DIST="${OUT_DIR}/distribution.xml"
 PKG_PATH="${OUT_DIR}/Veyon-${VERSION}-macos-${ARCH}.pkg"
-rm -rf "${PKG_ROOT}" "${PKG_COMPONENT}" "${PKG_DIST}" "${PKG_PATH}"
+rm -rf "${PKG_ROOT}" "${PKG_COMPONENT}" "${PKG_PLIST}" "${PKG_DIST}" "${PKG_PATH}"
 mkdir -p "${PKG_ROOT}/Applications"
 cp -R "${OUT_DIR}/Veyon Master.app" "${PKG_ROOT}/Applications/"
 cp -R "${OUT_DIR}/Veyon Configurator.app" "${PKG_ROOT}/Applications/"
 chmod +x "${ROOT_DIR}/packaging/macos/pkg-scripts/postinstall"
 
+# Disable bundle relocation so macOS Installer always installs into /Applications
+pkgbuild --analyze --root "${PKG_ROOT}" "${PKG_PLIST}"
+/usr/libexec/PlistBuddy -c "Print" "${PKG_PLIST}" >/dev/null 2>&1 || true
+python3 -c '
+import plistlib, sys
+p = sys.argv[1]
+with open(p, "rb") as f:
+    comps = plistlib.load(f)
+for c in comps:
+    c["BundleIsRelocatable"] = False
+with open(p, "wb") as f:
+    plistlib.dump(comps, f)
+' "${PKG_PLIST}"
+
 pkgbuild \
     --root "${PKG_ROOT}" \
+    --component-plist "${PKG_PLIST}" \
     --identifier "io.veyon.macos.master" \
     --version "${VERSION}" \
     --install-location "/" \
@@ -450,7 +466,7 @@ productbuild \
     --package-path "${OUT_DIR}" \
     "${PKG_PATH}"
 
-rm -rf "${PKG_ROOT}" "${PKG_COMPONENT}" "${PKG_DIST}" "${PKG_RES_STAGING}"
+rm -rf "${PKG_ROOT}" "${PKG_COMPONENT}" "${PKG_PLIST}" "${PKG_DIST}" "${PKG_RES_STAGING}"
 
 echo "==> Done! Installers created:"
 ls -lh "${DMG_PATH}" "${PKG_PATH}"
