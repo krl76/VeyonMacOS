@@ -37,14 +37,20 @@ This port is focused on the **Teacher / Master workstation on macOS** managing *
 
 ## Installation (macOS)
 
-1. Download the latest `Veyon-*-macos-arm64.dmg` from [GitHub Releases](https://github.com/krl76/VeyonMacOS/releases).
+### Option 1: Native Installer Wizard (`.pkg` — Recommended)
+1. Download `Veyon-*-macos-arm64.pkg` from [GitHub Releases](https://github.com/krl76/VeyonMacOS/releases).
+2. Double-click the `.pkg` *(if macOS says the developer is unidentified, right-click → **Open**)* and follow **Continue → Install**.
+3. Both **Veyon Master.app** and **Veyon Configurator.app** are installed automatically into `/Applications` (and `veyon-cli` into `/usr/local/bin/veyon-cli`).
+
+### Option 2: Drag-and-Drop Disk Image (`.dmg`)
+1. Download `Veyon-*-macos-arm64.dmg` from [GitHub Releases](https://github.com/krl76/VeyonMacOS/releases).
 2. Open the `.dmg` and drag **Veyon Master.app** and **Veyon Configurator.app** into **Applications**.
-3. **First launch (unsigned / ad-hoc signed build):**
-   Since this community build is not notarized with a paid Apple Developer certificate, macOS Gatekeeper may warn on first launch. Run once in Terminal:
+3. If macOS Gatekeeper warns on first launch (unsigned community build), run once in Terminal:
    ```bash
    xattr -cr "/Applications/Veyon Master.app" "/Applications/Veyon Configurator.app"
    ```
-   When macOS prompts for **Local Network** permission, click **Allow** so Veyon can reach classroom computers.
+
+> When macOS prompts for **Local Network** permission on first launch, click **Allow** so Veyon can reach classroom computers.
 
 ---
 

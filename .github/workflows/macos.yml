@@ -40,14 +40,18 @@ jobs:
           "./dist/macos/Veyon Master.app/Contents/MacOS/veyon-cli" about
           "./dist/macos/Veyon Master.app/Contents/MacOS/veyon-cli" plugin list
 
-      - name: Upload DMG artifact
+      - name: Upload macOS installers (.pkg and .dmg)
         uses: actions/upload-artifact@v4
         with:
           name: Veyon-macos-${{ matrix.arch }}
-          path: dist/macos/*.dmg
+          path: |
+            dist/macos/*.pkg
+            dist/macos/*.dmg
 
-      - name: Attach DMG to GitHub Release
+      - name: Attach installers to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/macos/*.dmg
+          files: |
+            dist/macos/*.pkg
+            dist/macos/*.dmg

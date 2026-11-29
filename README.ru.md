@@ -37,14 +37,20 @@
 
 ## Установка на macOS
 
-1. Скачайте последний `Veyon-*-macos-arm64.dmg` со страницы [GitHub Releases](https://github.com/krl76/VeyonMacOS/releases).
-2. Откройте `.dmg` и перетащите **Veyon Master.app** и **Veyon Configurator.app** в папку **Программы (Applications)**.
-3. **Первый запуск:**
-   Сборка подписана локальной (ad-hoc) подписью без платного сертификата Apple Developer, поэтому при первом запуске macOS Gatekeeper может заблокировать приложение. Выполните один раз в Терминале:
+### Вариант 1: Стандартный установщик (`.pkg` — рекомендуется)
+1. Скачайте `Veyon-*-macos-arm64.pkg` со страницы [GitHub Releases](https://github.com/krl76/VeyonMacOS/releases).
+2. Запустите `.pkg` *(если macOS предупредит о неизвестном разработчике — правый клик → **Открыть**)* и нажмите **Продолжить → Установить**.
+3. Установщик сам скопирует **Veyon Master** и **Veyon Configurator** в **Программы (`/Applications`)**, создаст команду `veyon-cli` в `/usr/local/bin/veyon-cli` и снимет карантин.
+
+### Вариант 2: Образ диска (`.dmg`)
+1. Скачайте `Veyon-*-macos-arm64.dmg` со страницы [GitHub Releases](https://github.com/krl76/VeyonMacOS/releases).
+2. Откройте `.dmg` и перетащите **Veyon Master** и **Veyon Configurator** в папку **Applications**.
+3. При первом запуске (если macOS Gatekeeper предупредит о неподписанной сборке) выполните один раз в Терминале:
    ```bash
    xattr -cr "/Applications/Veyon Master.app" "/Applications/Veyon Configurator.app"
    ```
-   При запросе macOS на доступ к **Локальной сети (Local Network)** нажмите **Разрешить (Allow)**.
+
+> При запросе macOS на доступ к **Локальной сети (Local Network)** нажмите **Разрешить (Allow)**.
 
 ---
 

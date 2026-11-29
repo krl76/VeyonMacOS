@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 VeyonMacOS Contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+set -euo pipefail
+
+# Clear quarantine attributes so newly installed apps launch smoothly
+xattr -cr "/Applications/Veyon Master.app" 2>/dev/null || true
+xattr -cr "/Applications/Veyon Configurator.app" 2>/dev/null || true
+
+# Create convenient CLI symlink in /usr/local/bin
+mkdir -p /usr/local/bin
+ln -sf "/Applications/Veyon Master.app/Contents/MacOS/veyon-cli" /usr/local/bin/veyon-cli
+
+exit 0

@@ -22,21 +22,17 @@ fi
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 
+ASSETS_DIR="${ROOT_DIR}/packaging/macos/assets"
+if [[ ! -f "${ASSETS_DIR}/VeyonMaster.png" || ! -f "${ASSETS_DIR}/VeyonConfigurator.png" || ! -f "${ASSETS_DIR}/dmg-bg.png" ]]; then
+    swift "${ROOT_DIR}/packaging/macos/generate-assets.swift" "${ASSETS_DIR}" "${VERSION}"
+fi
+
 generate_icns() {
-    local svg_path="$1"
-    local ico_fallback="$2"
-    local out_icns="$3"
+    local png1024="$1"
+    local out_icns="$2"
 
     local workdir
     workdir="$(mktemp -d)"
-    local png1024="${workdir}/icon1024.png"
-
-    if qlmanage -t -s 1024 -o "${workdir}" "${svg_path}" >/dev/null 2>&1 && [[ -f "${workdir}/$(basename "${svg_path}").png" ]]; then
-        mv "${workdir}/$(basename "${svg_path}").png" "${png1024}"
-    else
-        sips -s format png "${ico_fallback}" --out "${png1024}" >/dev/null
-    fi
-
     local iconset="${workdir}/icon.iconset"
     mkdir -p "${iconset}"
 
@@ -163,9 +159,8 @@ create_app_bundle() {
     local main_bin="$2"
     local bundle_id="$3"
     local icon_name="$4"
-    local svg_icon="$5"
-    local ico_icon="$6"
-    local include_cli="$7"
+    local icon_png="$5"
+    local include_cli="$6"
 
     local app_dir="${OUT_DIR}/${app_name}.app"
     echo "==> Creating ${app_name}.app"
@@ -229,8 +224,8 @@ create_app_bundle() {
         done
     fi
 
-    # Generate macOS .icns icon
-    generate_icns "${svg_icon}" "${ico_icon}" "${app_dir}/Contents/Resources/${icon_name}.icns"
+    # Generate macOS .icns icon from 1024x1024 squircle asset
+    generate_icns "${icon_png}" "${app_dir}/Contents/Resources/${icon_name}.icns"
 
     # Write Info.plist
     cat > "${app_dir}/Contents/Info.plist" <<EOF
@@ -326,8 +321,7 @@ create_app_bundle \
     "veyon-master" \
     "io.veyon.master" \
     "VeyonMaster" \
-    "${ROOT_DIR}/master/data/veyon-master.svg" \
-    "${ROOT_DIR}/master/data/veyon-master.ico" \
+    "${ASSETS_DIR}/VeyonMaster.png" \
     "yes"
 
 create_app_bundle \
@@ -335,27 +329,128 @@ create_app_bundle \
     "veyon-configurator" \
     "io.veyon.configurator" \
     "VeyonConfigurator" \
-    "${ROOT_DIR}/configurator/data/veyon-configurator.svg" \
-    "${ROOT_DIR}/configurator/data/veyon-configurator.ico" \
+    "${ASSETS_DIR}/VeyonConfigurator.png" \
     "no"
 
-# Create drag-and-drop DMG installer
+# Create styled drag-and-drop DMG installer with custom Retina background
 DMG_STAGING="${OUT_DIR}/dmg-staging"
+DMG_RW="${OUT_DIR}/Veyon-${VERSION}-rw.dmg"
 DMG_PATH="${OUT_DIR}/Veyon-${VERSION}-macos-${ARCH}.dmg"
-rm -rf "${DMG_STAGING}" "${DMG_PATH}"
-mkdir -p "${DMG_STAGING}"
+VOL_NAME="Veyon ${VERSION}"
+rm -rf "${DMG_STAGING}" "${DMG_RW}" "${DMG_PATH}"
+mkdir -p "${DMG_STAGING}/.background"
 cp -R "${OUT_DIR}/Veyon Master.app" "${DMG_STAGING}/"
 cp -R "${OUT_DIR}/Veyon Configurator.app" "${DMG_STAGING}/"
 ln -s /Applications "${DMG_STAGING}/Applications"
 
+if [[ -f "${ASSETS_DIR}/dmg-bg.png" && -f "${ASSETS_DIR}/dmg-bg@2x.png" ]]; then
+    tiffutil -cathidpicheck "${ASSETS_DIR}/dmg-bg.png" "${ASSETS_DIR}/dmg-bg@2x.png" -out "${DMG_STAGING}/.background/background.tiff"
+elif [[ -f "${ASSETS_DIR}/dmg-bg.png" ]]; then
+    cp "${ASSETS_DIR}/dmg-bg.png" "${DMG_STAGING}/.background/background.png"
+fi
+
 hdiutil create \
-    -volname "Veyon ${VERSION}" \
+    -volname "${VOL_NAME}" \
     -srcfolder "${DMG_STAGING}" \
     -ov \
-    -format UDZO \
-    "${DMG_PATH}"
+    -format UDRW \
+    -size 400m \
+    "${DMG_RW}"
 
-rm -rf "${DMG_STAGING}"
+# Style Finder window inside the DMG (best-effort; skipped gracefully on headless CI if Finder isn't running)
+MOUNT_DIR="/Volumes/${VOL_NAME}"
+hdiutil detach "${MOUNT_DIR}" 2>/dev/null || true
+hdiutil attach -readwrite -noverify -noautoopen "${DMG_RW}" >/dev/null
+sleep 1
 
-echo "==> Done! DMG created at: ${DMG_PATH}"
-ls -lh "${DMG_PATH}"
+BG_FILE="background.tiff"
+[[ ! -f "${MOUNT_DIR}/.background/${BG_FILE}" ]] && BG_FILE="background.png"
+
+osascript <<EOF || true
+tell application "Finder"
+    tell disk "${VOL_NAME}"
+        open
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        set the bounds of container window to {200, 140, 860, 560}
+        set viewOptions to the icon view options of container window
+        set arrangement of viewOptions to not arranged
+        set icon size of viewOptions to 96
+        set text size of viewOptions to 13
+        set background picture of viewOptions to file ".background:${BG_FILE}"
+        set position of item "Veyon Master.app" of container window to {175, 175}
+        set position of item "Veyon Configurator.app" of container window to {175, 315}
+        set position of item "Applications" of container window to {505, 245}
+        close
+        open
+        update without registering applications
+        delay 1
+        close
+    end tell
+end tell
+EOF
+
+sync
+hdiutil detach "${MOUNT_DIR}" >/dev/null || hdiutil detach -force "${MOUNT_DIR}" >/dev/null
+hdiutil convert "${DMG_RW}" -format UDZO -imagekey zlib-level=9 -o "${DMG_PATH}" >/dev/null
+rm -rf "${DMG_STAGING}" "${DMG_RW}"
+
+# Create native macOS .pkg installer wizard (double-click -> Continue -> Install)
+PKG_ROOT="${OUT_DIR}/pkg-root"
+PKG_COMPONENT="${OUT_DIR}/veyon-component.pkg"
+PKG_DIST="${OUT_DIR}/distribution.xml"
+PKG_PATH="${OUT_DIR}/Veyon-${VERSION}-macos-${ARCH}.pkg"
+rm -rf "${PKG_ROOT}" "${PKG_COMPONENT}" "${PKG_DIST}" "${PKG_PATH}"
+mkdir -p "${PKG_ROOT}/Applications"
+cp -R "${OUT_DIR}/Veyon Master.app" "${PKG_ROOT}/Applications/"
+cp -R "${OUT_DIR}/Veyon Configurator.app" "${PKG_ROOT}/Applications/"
+chmod +x "${ROOT_DIR}/packaging/macos/pkg-scripts/postinstall"
+
+pkgbuild \
+    --root "${PKG_ROOT}" \
+    --identifier "io.veyon.macos.master" \
+    --version "${VERSION}" \
+    --install-location "/" \
+    --scripts "${ROOT_DIR}/packaging/macos/pkg-scripts" \
+    "${PKG_COMPONENT}"
+
+cat > "${PKG_DIST}" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Veyon ${VERSION} for macOS</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <license file="COPYING" mime-type="text/plain"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false" hostArchitectures="${ARCH}"/>
+    <domains enable_localSystem="true"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="io.veyon.macos.master"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="io.veyon.macos.master" visible="false">
+        <pkg-ref id="io.veyon.macos.master"/>
+    </choice>
+    <pkg-ref id="io.veyon.macos.master" version="${VERSION}" onConclusion="none">$(basename "${PKG_COMPONENT}")</pkg-ref>
+</installer-gui-script>
+EOF
+
+PKG_RES_STAGING="${OUT_DIR}/pkg-res"
+rm -rf "${PKG_RES_STAGING}"
+mkdir -p "${PKG_RES_STAGING}"
+cp "${ROOT_DIR}/packaging/macos/pkg-resources/welcome.html" "${PKG_RES_STAGING}/"
+cp "${ROOT_DIR}/packaging/macos/pkg-resources/conclusion.html" "${PKG_RES_STAGING}/"
+cp "${ROOT_DIR}/COPYING" "${PKG_RES_STAGING}/COPYING"
+
+productbuild \
+    --distribution "${PKG_DIST}" \
+    --resources "${PKG_RES_STAGING}" \
+    --package-path "${OUT_DIR}" \
+    "${PKG_PATH}"
+
+rm -rf "${PKG_ROOT}" "${PKG_COMPONENT}" "${PKG_DIST}" "${PKG_RES_STAGING}"
+
+echo "==> Done! Installers created:"
+ls -lh "${DMG_PATH}" "${PKG_PATH}"
