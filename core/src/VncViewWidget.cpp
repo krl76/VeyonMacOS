@@ -233,7 +233,7 @@ void VncViewWidget::mouseEventHandler(QMouseEvent* event)
 
 	if (event->type() == QEvent::MouseMove)
 	{
-		if (event->pos().y() == 0)
+		if (event->pos().y() <= 4)
 		{
 			if (m_mouseBorderSignalTimer.isActive() == false)
 			{
@@ -274,11 +274,15 @@ void VncViewWidget::paintEvent(QPaintEvent* paintEvent)
 		// QPainter shrinks with bilinear sampling, which leaves text and thin lines uneven and
 		// makes them shimmer as they move; QImage::scaled() averages areas instead. The copy is
 		// made again only after an update, or when the scaled size or the viewport changed.
-		const auto targetSize = scaledSize();
-		if (m_scaledImageOutdated || m_scaledImage.size() != targetSize || m_scaledImageSource != source)
+		const auto dpr = devicePixelRatioF();
+		const auto logicalTargetSize = scaledSize();
+		const auto physicalTargetSize = QSize(qMax(1, qRound(logicalTargetSize.width() * dpr)),
+											  qMax(1, qRound(logicalTargetSize.height() * dpr)));
+		if (m_scaledImageOutdated || m_scaledImage.size() != physicalTargetSize || m_scaledImageSource != source)
 		{
 			m_scaledImage = (source == image.rect() ? image : image.copy(source))
-								.scaled(targetSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+								.scaled(physicalTargetSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+			m_scaledImage.setDevicePixelRatio(dpr);
 			m_scaledImageSource = source;
 			m_scaledImageOutdated = false;
 		}
