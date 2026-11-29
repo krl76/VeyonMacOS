@@ -1,163 +1,122 @@
-# Veyon - Virtual Eye On Networks
+# Veyon for macOS (VeyonMacOS)
 
-[![.github/workflows/build.yml](https://github.com/veyon/veyon/actions/workflows/build.yml/badge.svg?branch=4.5)](https://github.com/veyon/veyon/actions/workflows/build.yml)
-[![Latest stable release](https://img.shields.io/github/release/veyon/veyon.svg?maxAge=3600)](https://github.com/veyon/veyon/releases)
-[![Overall downloads on Github](https://img.shields.io/github/downloads/veyon/veyon/total.svg?maxAge=3600)](https://github.com/veyon/veyon/releases)
-[![Documentation Status](https://readthedocs.org/projects/veyon/badge/?version=latest)](https://docs.veyon.io/)
-[![Localise on Transifex](https://img.shields.io/badge/localise-on_transifex-green.svg)](https://app.transifex.com/veyon-solutions/veyon/)
-[![license](https://img.shields.io/badge/license-GPLv2-green.svg)](LICENSE)
+[![Build macOS DMG](https://github.com/krl76/VeyonMacOS/actions/workflows/macos.yml/badge.svg)](https://github.com/krl76/VeyonMacOS/actions/workflows/macos.yml)
+[![Upstream Veyon](https://img.shields.io/badge/upstream-Veyon%204.11.6-blue)](https://github.com/veyon/veyon)
+[![Platform](https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-black?logo=apple)](https://github.com/krl76/VeyonMacOS/releases)
+[![License: GPLv2+](https://img.shields.io/badge/license-GPLv2%2B-green.svg)](COPYING)
 
+**Native macOS port of [Veyon](https://veyon.io/) (Virtual Eye On Networks)** — enabling teachers to run **Veyon Master**, **Veyon Configurator**, and **Veyon CLI** natively on macOS to monitor and manage classrooms of Windows (and Linux) student computers.
 
-## What is Veyon?
+> **Русская версия документации:** [README.ru.md](README.ru.md)
 
-Veyon is a free and open source software for monitoring and controlling
-computers across multiple platforms. Veyon supports you in teaching in digital
-learning environments, performing virtual trainings or giving remote support.
+---
 
-The following features are available in Veyon:
+## Feature Support Matrix
 
-  * Overview: monitor all computers in one or multiple locations or classrooms
-  * Remote access: view or control computers to watch and support users
-  * Demo: broadcast the teacher's screen in realtime (fullscreen/window)
-  * Screen lock: draw attention to what matters right now
-  * Communication: send text messages to students
-  * Start and end lessons: log in and log out users all at once
-  * Screenshots: record learning progress and document infringements
-  * Programs & websites: launch programs and open website URLs remotely
-  * Teaching material: distribute and open documents, images and videos easily
-  * Administration: power on/off and reboot computers remotely
+This port is focused on the **Teacher / Master workstation on macOS** managing **Windows/Linux student PCs** running official Veyon Service (`4.11.x`).
 
+| Feature | Status | Notes |
+| --- | :---: | --- |
+| **Veyon Master** (Live classroom monitoring) | ✅ Working | Native Qt 6 + `libjpeg-turbo` VNC client |
+| **Veyon Configurator** (Rooms, computers, settings) | ✅ Working | Stores config in `~/Library/Application Support/Veyon/Veyon.conf` |
+| **Veyon CLI** (`veyon-cli`) | ✅ Working | Bundled inside `Veyon Master.app/Contents/MacOS/veyon-cli` |
+| **Key File Authentication** (RSA 4096-bit) | ✅ Working | Recommended method for macOS Master ↔ Windows Clients |
+| **Remote View & Remote Control** | ✅ Working | Full mouse & keyboard control of Windows/Linux PCs |
+| **Lock / Unlock Student Screens** | ✅ Working | Executed on student machines |
+| **Send Text Messages** | ✅ Working | Send messages to selected or all students |
+| **Start Programs & Open Websites** | ✅ Working | Launch apps/URLs on student machines |
+| **File Transfer** (Distribute & Collect) | ✅ Working | Send materials to students and collect work |
+| **Take Screenshots** | ✅ Working | Saved to `~/Library/Application Support/Veyon/Screenshots` |
+| **Power Control** (Wake-on-LAN, Reboot, Shutdown, Logoff) | ✅ Working | Native macOS default route detection for WoL |
+| **Share Selected Student's Screen** (Student → Class) | ✅ Working | Uses DemoServer on the selected Windows/Linux PC |
+| **Share Teacher's macOS Screen** (macOS → Class) | 🚧 Planned | Requires native macOS ScreenCaptureKit DemoServer |
+| **macOS Student Client (`veyon-service`)** | 🚧 Planned | Future milestone |
+
+---
+
+## Installation (macOS)
+
+1. Download the latest `Veyon-*-macos-arm64.dmg` from [GitHub Releases](https://github.com/krl76/VeyonMacOS/releases).
+2. Open the `.dmg` and drag **Veyon Master.app** and **Veyon Configurator.app** into **Applications**.
+3. **First launch (unsigned / ad-hoc signed build):**
+   Since this community build is not notarized with a paid Apple Developer certificate, macOS Gatekeeper may warn on first launch. Run once in Terminal:
+   ```bash
+   xattr -cr "/Applications/Veyon Master.app" "/Applications/Veyon Configurator.app"
+   ```
+   When macOS prompts for **Local Network** permission, click **Allow** so Veyon can reach classroom computers.
+
+---
+
+## Quick Setup: macOS Teacher ↔ Windows Students (Key File Authentication)
+
+### Step 1: On the macOS Teacher Computer
+1. Open **Veyon Configurator.app**.
+2. Go to **General → Authentication** and select **Key file authentication**.
+3. Go to **Authentication keys**:
+   - Click **Create key pair** and give it a name (e.g. `teacher`).
+   - Select the **public** key (`teacher/public`) and click **Export key** to save `teacher_public_key.pem` (e.g. to a USB drive or shared folder).
+4. Go to **Locations & computers**:
+   - Add a location (classroom name, e.g. `Room 101`).
+   - Add each Windows computer with its hostname or local IP address (e.g. `192.168.1.20`), and optionally its MAC address for Wake-on-LAN.
+5. Click **Apply**.
+
+### Step 2: On Each Windows Student Computer
+1. Install official **Veyon 4.11.x for Windows** from [veyon.io/download](https://veyon.io/download/) (uncheck *Veyon Master* during installation — only the service is needed on student PCs).
+2. Open **Veyon Configurator** on Windows:
+   - Under **General → Authentication**, select **Key file authentication**.
+   - Under **Authentication keys**, click **Import key** and select `teacher_public_key.pem` exported from the Mac.
+   - Click **Apply** (this restarts the Veyon Service).
+3. Ensure Windows Firewall allows Veyon Server (port `11100` TCP — configured automatically by the official Windows installer).
+
+### Step 3: Start Monitoring
+Open **Veyon Master.app** on your Mac, open the **Locations & computers** sidebar, and check your classroom — all student screens should appear immediately!
+
+---
+
+## Configuration & Data Paths on macOS
+
+- **Configuration file:** `~/Library/Application Support/Veyon/Veyon.conf`
+- **Authentication keys:** `~/Library/Application Support/Veyon/keys/{private,public}/`
+- **Screenshots:** `~/Library/Application Support/Veyon/Screenshots/`
+- **CLI tool:** `/Applications/Veyon Master.app/Contents/MacOS/veyon-cli`
+
+*(If a system-wide `/Library/Application Support/Veyon/Veyon.conf` exists, Veyon uses `/Library/Application Support/Veyon` instead.)*
+
+---
+
+## Building from Source on macOS
+
+### Prerequisites
+- macOS 13+ (tested on macOS 15 Sequoia, Apple Silicon `arm64`)
+- Xcode Command Line Tools (`xcode-select --install`)
+- [Homebrew](https://brew.sh/)
+
+### Install dependencies
+```bash
+brew install cmake ninja pkgconf qtbase qt5compat qttools qtsvg qthttpserver qca libpng jpeg-turbo lzo openldap cyrus-sasl
+```
+
+### Clone and build `.app` bundles + `.dmg`
+```bash
+git clone --recursive https://github.com/krl76/VeyonMacOS.git
+cd VeyonMacOS
+./packaging/macos/build-macos.sh
+```
+
+The resulting self-contained `.app` bundles and `.dmg` installer will be written to `dist/macos/`.
+
+---
+
+## Architecture & Upstream Attribution
+
+This repository is a community macOS port based on official **[Veyon](https://github.com/veyon/veyon)** (`v4.11.6`), adding a native macOS platform plugin ([`plugins/platform/macos`](plugins/platform/macos)), macOS CMake & bundle integration, and automated `.dmg` packaging.
+
+- Original project: **Veyon Solutions / Tobias Junghans** — [https://veyon.io/](https://veyon.io/)
+- Official documentation: [https://docs.veyon.io/](https://docs.veyon.io/)
 
 ## License
 
 Copyright (c) 2004-2026 Tobias Junghans / Veyon Solutions.
+macOS port contributions (c) 2026 VeyonMacOS Contributors.
 
-See the file COPYING for the GNU GENERAL PUBLIC LICENSE.
-
-
-## Installation and configuration
-
-Please refer to the official Veyon Administrator Manual at https://docs.veyon.io/en/latest/admin/index.html
-for information on the installation and configuration of Veyon.
-
-
-## Usage
-
-Please refer to the official Veyon User Manual at https://docs.veyon.io/en/latest/user/index.html
-for information on how to use Veyon.
-
-
-## Veyon on Linux
-
-### Downloading sources
-
-First grab the latest sources by cloning the Git repository and fetching all submodules:
-
-	git clone --recursive https://github.com/veyon/veyon.git && cd veyon
-
-
-### Installing dependencies
-
-Requirements for Debian-based distributions:
-
-- Build tools: g++ libc6-dev make cmake dpkg-dev
-- Qt5: qtbase5-dev qtbase5-private-dev qtbase5-dev-tools qttools5-dev qttools5-dev-tools
-- X11: xorg-dev libxtst-dev libfakekey-dev
-- libjpeg: libjpeg-dev provided by libjpeg-turbo8-dev or libjpeg62-turbo-dev
-- zlib: zlib1g-dev
-- OpenSSL: libssl-dev
-- PAM: libpam0g-dev
-- procps: libprocps-dev
-- LZO: liblzo2-dev
-- QCA: libqca-qt5-2-dev
-- LDAP: libldap2-dev
-- SASL: libsasl2-dev
-
-As root you can run
-
-	apt install g++ libc6-dev make cmake qtbase5-dev qtbase5-private-dev \
-	            qtbase5-dev-tools qttools5-dev qttools5-dev-tools \
-	            xorg-dev libxtst-dev libfakekey-dev libjpeg-dev zlib1g-dev libssl-dev libpam0g-dev \
-	            libprocps-dev liblzo2-dev libqca-qt5-2-dev libldap2-dev \
-	            libsasl2-dev
-
-
-
-Requirements for RedHat-based distributions:
-
-- Build tools: gcc-c++ make cmake rpm-build
-- Qt5: qt5-devel qt5-qtbase-private-devel
-- X11: libXtst-devel libXrandr-devel libXinerama-devel libXcursor-devel libXrandr-devel libXdamage-devel libXcomposite-devel libXfixes-devel libfakekey-devel
-- libjpeg: libjpeg-turbo-devel
-- zlib: zlib-devel
-- OpenSSL: openssl-devel
-- PAM: pam-devel
-- procps: procps-devel
-- LZO: lzo-devel
-- QCA: qca-devel qca-qt5-devel
-- LDAP: openldap-devel
-- SASL: cyrus-sasl-devel
-
-As root you can run
-
-	dnf install gcc-c++ make cmake rpm-build qt5-devel libXtst-devel libXrandr-devel libXinerama-devel libXcursor-devel \
-             libXrandr-devel libXdamage-devel libXcomposite-devel libXfixes-devel libjpeg-turbo-devel zlib-devel \
-             openssl-devel pam-devel procps-devel lzo-devel qca-devel qca-qt5-devel openldap-devel cyrus-sasl-devel
-
-
-### Configuring and building sources
-
-Run the following commands:
-
-	mkdir build
-	cd build
-	cmake ..
-	make -j4
-
-NOTE: If you want to build a .deb or .rpm package for this software, instead of the provided cmake command, you should use:
-
-	cmake -DCMAKE_INSTALL_PREFIX=/usr ..
-
-to install package files in /usr instead of /usr/local.
-
-If some requirements are not fullfilled, CMake will inform you about it and
-you will have to install the missing software before continuing.
-
-You can now generate a package (.deb or .rpm depending what system you are in).
-
-For generating a package you can run
-
-	fakeroot make package
-
-Then you'll get something like veyon_x.y.z_arch.deb or veyon-x.y.z.arch.rpm
-
-Alternatively you can install the built binaries directly (not recommended for
-production systems) by running the following command as root:
-
-	make install
-
-### Arch linux
-
-A PKGBUILD can be found in the [AUR](https://aur.archlinux.org/packages/veyon/).
-
-### PPA
-
-This PPA contains official Veyon packages for Ubuntu suitable for use both on desktop computers and ARM boards (e.g. Raspberry Pi). Even though only packages for LTS releases are available they should work for subsequent non-LTS releases as well.
-
-	sudo add-apt-repository ppa:veyon/stable
-	sudo apt-get update
-
-## Join development
-
-If you are interested in Veyon, its programming, artwork, testing or something like that, you're welcome to participate in the development of Veyon!
-
-Before starting the implementation of a new feature, please always open an issue at https://github.com/veyon/veyon/issues to start a discussion about your intended implementation. There may be different ideas, improvements, hints or maybe an already ongoing work on this feature.
-
-## Join translation team
-
-Veyon and its documentation are translated at the Transifex platform. Please go to https://app.transifex.com/veyon-solutions/veyon and join the corresponding translation team. Please DO NOT submit pull requests for modified translation files since this would require manual Transifex synchronizations on our side.
-
-## More information
-
-* https://veyon.io/
-* https://docs.veyon.io/
+Licensed under the **GNU General Public License v2.0 or later (GPLv2+)**. See [COPYING](COPYING) for details.
