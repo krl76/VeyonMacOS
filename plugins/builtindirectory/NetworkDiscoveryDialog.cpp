@@ -101,6 +101,7 @@ NetworkDiscoveryDialog::NetworkDiscoveryDialog(const QSet<QString>& existingAddr
 	m_statusLabel = new QLabel(localizedText(
 		QStringLiteral("Ready to scan local network."),
 		QStringLiteral("Готово к сканированию локальной сети.")), this);
+	m_statusLabel->setWordWrap(true);
 
 	mainLayout->addWidget(m_progressBar);
 	mainLayout->addWidget(m_statusLabel);
@@ -409,6 +410,7 @@ void NetworkDiscoveryDialog::startScan()
 	m_activeProbes = 0;
 	m_completedProbes = 0;
 	m_foundCount = 0;
+	m_networkBlockedCount = 0;
 	m_scanning = true;
 	++m_scanGeneration;
 
@@ -476,7 +478,7 @@ void NetworkDiscoveryDialog::probeHost(const QString& ipAddress)
 	auto* timer = new QTimer(socket);
 	timer->setSingleShot(true);
 
-	auto finish = [this, socket, timer, ipAddress, generation](bool isVeyon, const QString& banner) {
+	auto finish = [this, socket, timer, ipAddress, generation](bool isVeyon, const QString& banner, bool networkBlocked = false) {
 		if (generation != m_scanGeneration || m_activeSockets.contains(socket) == false)
 		{
 			return;
@@ -486,7 +488,7 @@ void NetworkDiscoveryDialog::probeHost(const QString& ipAddress)
 		socket->disconnect(this);
 		socket->abort();
 		socket->deleteLater();
-		onProbeFinished(ipAddress, isVeyon, banner);
+		onProbeFinished(ipAddress, isVeyon, banner, networkBlocked);
 	};
 
 	connect(timer, &QTimer::timeout, this, [finish]() {
@@ -510,8 +512,12 @@ void NetworkDiscoveryDialog::probeHost(const QString& ipAddress)
 		}
 	});
 
-	connect(socket, &QTcpSocket::errorOccurred, this, [finish](QAbstractSocket::SocketError) {
-		finish(false, {});
+	connect(socket, &QTcpSocket::errorOccurred, this, [socket, finish](QAbstractSocket::SocketError err) {
+		const bool blocked = (err == QAbstractSocket::NetworkError ||
+							  err == QAbstractSocket::SocketAccessError ||
+							  socket->errorString().contains(QStringLiteral("No route to host"), Qt::CaseInsensitive) ||
+							  socket->errorString().contains(QStringLiteral("Permission denied"), Qt::CaseInsensitive));
+		finish(false, {}, blocked);
 	});
 
 	timer->start(ConnectTimeoutMs);
@@ -520,10 +526,14 @@ void NetworkDiscoveryDialog::probeHost(const QString& ipAddress)
 
 
 
-void NetworkDiscoveryDialog::onProbeFinished(const QString& ipAddress, bool isVeyonServer, const QString& banner)
+void NetworkDiscoveryDialog::onProbeFinished(const QString& ipAddress, bool isVeyonServer, const QString& banner, bool networkBlocked)
 {
 	--m_activeProbes;
 	++m_completedProbes;
+	if (networkBlocked)
+	{
+		++m_networkBlockedCount;
+	}
 	m_progressBar->setValue(m_completedProbes);
 
 	if (isVeyonServer)
@@ -534,9 +544,24 @@ void NetworkDiscoveryDialog::onProbeFinished(const QString& ipAddress, bool isVe
 
 	if (m_completedProbes >= m_pendingHosts.size())
 	{
-		stopScan(localizedText(
-			QStringLiteral("Scan complete. Found %1 Veyon computer(s).").arg(m_foundCount),
-			QStringLiteral("Сканирование завершено. Найдено компьютеров Veyon: %1.").arg(m_foundCount)));
+		if (m_foundCount == 0 && m_networkBlockedCount > m_pendingHosts.size() / 2)
+		{
+			stopScan(localizedText(
+				QStringLiteral("Local network access appears blocked by macOS or VPN! Check System Settings → Privacy & Security → Local Network and enable Veyon Configurator, or check VPN LAN settings."),
+				QStringLiteral("Доступ к локальной сети заблокирован macOS или VPN! Откройте Системные настройки → Конфиденциальность и безопасность → Локальная сеть и включите Veyon Configurator (или проверьте настройки VPN).")));
+		}
+		else if (m_foundCount == 0)
+		{
+			stopScan(localizedText(
+				QStringLiteral("Scan complete. No Veyon servers found on port %1. Make sure Veyon Service is running on student PCs and Windows Firewall allows port %1.").arg(m_port),
+				QStringLiteral("Сканирование завершено. Компьютеры с Veyon на порту %1 не найдены. Убедитесь, что на Windows запущена служба Veyon Service, порт %1 открыт в брандмауэре, и ПК находятся в этой же подсети.").arg(m_port)));
+		}
+		else
+		{
+			stopScan(localizedText(
+				QStringLiteral("Scan complete. Found %1 Veyon computer(s).").arg(m_foundCount),
+				QStringLiteral("Сканирование завершено. Найдено компьютеров Veyon: %1.").arg(m_foundCount)));
+		}
 		return;
 	}
 

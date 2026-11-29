@@ -45,15 +45,15 @@ private:
 	void stopScan(const QString& statusText = {});
 	void launchNextProbes();
 	void probeHost(const QString& ipAddress);
-	void onProbeFinished(const QString& ipAddress, bool isVeyonServer, const QString& banner);
+	void onProbeFinished(const QString& ipAddress, bool isVeyonServer, const QString& banner, bool networkBlocked = false);
 	void addDiscoveredRow(const QString& ipAddress, const QString& banner);
 	void resolveHostnameAsync(int row, const QString& ipAddress);
 	static QString lookupMacAddress(const QString& ipAddress);
 	static bool parseSubnet(const QString& text, QVector<QString>& outAddresses, const QSet<QString>& localAddresses);
 
-	static constexpr int MaxConcurrentProbes = 64;
-	static constexpr int ConnectTimeoutMs = 700;
-	static constexpr int BannerTimeoutMs = 700;
+	static constexpr int MaxConcurrentProbes = 24;
+	static constexpr int ConnectTimeoutMs = 1500;
+	static constexpr int BannerTimeoutMs = 1500;
 	static constexpr int MaxHostsPerScan = 1024;
 
 	QSet<QString> m_existingAddresses;
@@ -72,6 +72,7 @@ private:
 	int m_activeProbes{0};
 	int m_completedProbes{0};
 	int m_foundCount{0};
+	int m_networkBlockedCount{0};
 	int m_port{11100};
 	bool m_scanning{false};
 	quint64 m_scanGeneration{0};

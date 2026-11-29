@@ -78,7 +78,10 @@ MainWindow::MainWindow(QWidget* parent) :
 
 	connect(&VeyonCore::config(), &VeyonConfiguration::configurationChanged, this, &MainWindow::configurationChanged);
 
-	connect(ui->configPages, &QStackedWidget::currentChanged, this, &MainWindow::updateSizes);
+	connect(ui->configPages, &QStackedWidget::currentChanged, this, [this]() {
+		updateSizes();
+		QTimer::singleShot(0, this, &MainWindow::updateSizes);
+	});
 
 	resize(ui->pageSelector->width() + ui->generalConfigurationPage->minimumSizeHint().width(),
 		   ui->generalConfigurationPage->minimumSizeHint().height());
@@ -292,6 +295,14 @@ void MainWindow::updateSizes()
 		auto* page = ui->configPages->widget(i);
 		const bool isCurrent = (page == current);
 		page->setSizePolicy(QSizePolicy::Expanding, isCurrent ? QSizePolicy::Expanding : QSizePolicy::Ignored);
+		if (isCurrent)
+		{
+			page->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+		}
+		else
+		{
+			page->setMaximumSize(0, 0);
+		}
 	}
 
 	if (current)
@@ -299,9 +310,18 @@ void MainWindow::updateSizes()
 		current->adjustSize();
 		const int viewportWidth = ui->scrollArea->viewport()->width();
 		const int viewportHeight = ui->scrollArea->viewport()->height();
-		const int targetHeight = qMax(current->minimumSizeHint().height(), viewportHeight - 20);
-		ui->configPages->setMinimumSize(viewportWidth, targetHeight);
-		ui->configPages->adjustSize();
+		const int verticalMargins = ui->scrollAreaWidgetContents->layout()
+			? ui->scrollAreaWidgetContents->layout()->contentsMargins().top() +
+			  ui->scrollAreaWidgetContents->layout()->contentsMargins().bottom()
+			: 20;
+		const int availableHeight = qMax(0, viewportHeight - verticalMargins);
+		const int neededHeight = current->minimumSizeHint().height();
+		const int targetHeight = qMax(neededHeight, availableHeight);
+
+		ui->configPages->setMinimumSize(0, targetHeight);
+		ui->configPages->setMaximumHeight(targetHeight);
+		ui->scrollAreaWidgetContents->setMinimumWidth(viewportWidth);
+		ui->scrollAreaWidgetContents->adjustSize();
 	}
 }
 
