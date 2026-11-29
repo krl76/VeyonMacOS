@@ -97,8 +97,9 @@ MainWindow::MainWindow(QWidget* parent) :
 		QTimer::singleShot(0, this, &MainWindow::updateSizes);
 	});
 
-	resize(ui->pageSelector->width() + ui->generalConfigurationPage->minimumSizeHint().width(),
-		   ui->generalConfigurationPage->minimumSizeHint().height());
+	const int initialWidth = qMax(980, ui->pageSelector->width() + ui->generalConfigurationPage->minimumSizeHint().width() + 80);
+	const int initialHeight = qMax(660, ui->generalConfigurationPage->minimumSizeHint().height() + 40);
+	resize(initialWidth, initialHeight);
 
 	updateView();
 

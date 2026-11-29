@@ -47,5 +47,8 @@
     <file>toast-warning.png</file>
     <file>view-fullscreen.png</file>
     <file>view-fullscreen-dark.png</file>
+    <file>macos-checkmark.png</file>
+    <file>macos-chevron-down-dark.png</file>
+    <file>macos-chevron-down-light.png</file>
   </qresource>
 </RCC>

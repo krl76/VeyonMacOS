@@ -358,47 +358,49 @@ hdiutil create \
     "${DMG_RW}"
 
 # Style Finder window inside the DMG (best-effort; skipped gracefully on headless CI if Finder isn't running)
-MOUNT_DIR="/Volumes/${VOL_NAME}"
-hdiutil detach "${MOUNT_DIR}" 2>/dev/null || true
-hdiutil attach -readwrite -noverify -noautoopen "${DMG_RW}" >/dev/null
+ATTACH_OUT="$(hdiutil attach -readwrite -noverify -noautoopen "${DMG_RW}")"
+DMG_DEV="$(echo "${ATTACH_OUT}" | awk '/^\/dev\//{print $1; exit}')"
+MOUNT_DIR="$(echo "${ATTACH_OUT}" | awk -F'\t' '/\/Volumes\//{print $NF; exit}')"
 sleep 1
+
+chflags hidden "${MOUNT_DIR}/.background" 2>/dev/null || true
 
 BG_FILE="background.tiff"
 [[ ! -f "${MOUNT_DIR}/.background/${BG_FILE}" ]] && BG_FILE="background.png"
 
 osascript <<EOF || true
 tell application "Finder"
-    tell disk "${VOL_NAME}"
-        open
-        set current view of container window to icon view
-        set toolbar visible of container window to false
-        set statusbar visible of container window to false
-        set the bounds of container window to {200, 140, 860, 592}
-        set viewOptions to the icon view options of container window
-        set arrangement of viewOptions to not arranged
-        set icon size of viewOptions to 84
-        set text size of viewOptions to 13
-        set background picture of viewOptions to file ".background:${BG_FILE}"
-        set position of item "Veyon Master.app" of container window to {120, 228}
-        set position of item "Veyon Configurator.app" of container window to {255, 228}
-        set position of item "Applications" of container window to {528, 228}
-        try
-            set position of item ".background" of container window to {1200, 1200}
-        end try
-        try
-            set position of item ".fseventsd" of container window to {1200, 1200}
-        end try
-        close
-        open
-        update without registering applications
-        delay 1
-        close
-    end tell
+    set volItem to (POSIX file "${MOUNT_DIR}" as alias)
+    open volItem
+    set win to container window of volItem
+    set current view of win to icon view
+    set toolbar visible of win to false
+    set statusbar visible of win to false
+    set the bounds of win to {200, 140, 860, 592}
+    set viewOptions to the icon view options of win
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 84
+    set text size of viewOptions to 13
+    set background picture of viewOptions to (POSIX file "${MOUNT_DIR}/.background/${BG_FILE}" as alias)
+    set position of item "Veyon Master.app" of win to {120, 228}
+    set position of item "Veyon Configurator.app" of win to {255, 228}
+    set position of item "Applications" of win to {528, 228}
+    try
+        set position of item ".background" of win to {1200, 1200}
+    end try
+    try
+        set position of item ".fseventsd" of win to {1200, 1200}
+    end try
+    close win
+    open volItem
+    update volItem without registering applications
+    delay 1
+    close (container window of volItem)
 end tell
 EOF
 
 sync
-hdiutil detach "${MOUNT_DIR}" >/dev/null || hdiutil detach -force "${MOUNT_DIR}" >/dev/null
+hdiutil detach "${DMG_DEV}" >/dev/null 2>&1 || { sleep 1; hdiutil detach -force "${DMG_DEV}" >/dev/null; }
 hdiutil convert "${DMG_RW}" -format UDZO -imagekey zlib-level=9 -o "${DMG_PATH}" >/dev/null
 rm -rf "${DMG_STAGING}" "${DMG_RW}"
 

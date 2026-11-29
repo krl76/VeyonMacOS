@@ -171,17 +171,19 @@ void apply(QApplication* app, bool dark)
 			background-color: %BG_SURFACE%;
 			border: 1px solid %BORDER%;
 			border-radius: 10px;
-			margin-top: 14px;
-			padding: 16px 12px 12px 12px;
-			font-weight: 600;
+			margin-top: 24px;
+			padding: 14px 14px 12px 14px;
+			font-weight: normal;
 		}
 
 		QGroupBox::title {
 			subcontrol-origin: margin;
 			subcontrol-position: top left;
-			left: 12px;
-			padding: 0 6px;
+			top: 2px;
+			left: 6px;
+			padding: 0 4px;
 			color: %TEXT_SECONDARY%;
+			font-weight: 600;
 			background-color: transparent;
 		}
 
@@ -256,9 +258,15 @@ void apply(QApplication* app, bool dark)
 		QComboBox::drop-down {
 			subcontrol-origin: padding;
 			subcontrol-position: top right;
-			width: 24px;
+			width: 26px;
 			border: none;
 			border-left: 1px solid %BORDER_SUBTLE%;
+		}
+
+		QComboBox::down-arrow {
+			image: url(%CHEVRON_DOWN%);
+			width: 12px;
+			height: 12px;
 		}
 
 		QComboBox QAbstractItemView {
@@ -380,6 +388,7 @@ void apply(QApplication* app, bool dark)
 		/* CheckBox & RadioButton */
 		QCheckBox, QRadioButton {
 			spacing: 8px;
+			font-weight: normal;
 		}
 
 		QCheckBox::indicator {
@@ -397,6 +406,13 @@ void apply(QApplication* app, bool dark)
 		QCheckBox::indicator:checked {
 			background-color: %ACCENT%;
 			border-color: %ACCENT%;
+			image: url(:/core/macos-checkmark.png);
+		}
+
+		QCheckBox::indicator:checked:hover {
+			background-color: %ACCENT_HOVER%;
+			border-color: %ACCENT_HOVER%;
+			image: url(:/core/macos-checkmark.png);
 		}
 
 		QRadioButton::indicator {
@@ -407,9 +423,17 @@ void apply(QApplication* app, bool dark)
 			background-color: %BG_INPUT%;
 		}
 
+		QRadioButton::indicator:hover {
+			border-color: %ACCENT%;
+		}
+
 		QRadioButton::indicator:checked {
-			background-color: %ACCENT%;
-			border: 4px solid %BG_INPUT%;
+			border: 1.5px solid %ACCENT%;
+			background: qradialgradient(
+				cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+				stop:0 #FFFFFF, stop:0.38 #FFFFFF,
+				stop:0.44 %ACCENT%, stop:1 %ACCENT%
+			);
 		}
 
 		/* Menus & Tooltips */
@@ -521,6 +545,9 @@ void apply(QApplication* app, bool dark)
 	qss.replace(QStringLiteral("%SCROLL_THUMB_HOVER%"), scrollThumbHov);
 	qss.replace(QStringLiteral("%TOOLTIP_BG%"), tooltipBg);
 	qss.replace(QStringLiteral("%TOOLTIP_BORDER%"), tooltipBorder);
+	qss.replace(QStringLiteral("%CHEVRON_DOWN%"),
+				dark ? QStringLiteral(":/core/macos-chevron-down-dark.png")
+					 : QStringLiteral(":/core/macos-chevron-down-light.png"));
 
 	app->setStyleSheet(qss);
 }
