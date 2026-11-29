@@ -1,0 +1,86 @@
+name: "🐛 Bug Report / Сообщить об ошибке"
+description: "Report a bug specific to the macOS port (Veyon Master, Configurator, CLI, installer, or UI)"
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please fill in the details below so we can reproduce and fix it quickly.
+        *(You can write in English or Russian / Можно писать на русском или английском.)*
+
+        > **Note:** If the issue only happens on Windows/Linux student machines with official Veyon Service, please check the upstream [veyon/veyon](https://github.com/veyon/veyon/issues) repository first.
+
+  - type: input
+    id: version
+    attributes:
+      label: "VeyonMacOS Version / Версия VeyonMacOS"
+      description: "Which release or commit are you using?"
+      placeholder: "e.g. v4.11.6-macos.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: "Installation Method / Способ установки"
+      options:
+        - ".pkg installer"
+        - ".dmg drag-and-drop"
+        - "Built from source"
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: "macOS Version & Chip / Версия macOS и процессор"
+      placeholder: "e.g. macOS 15.6.1, Apple M2 Pro (arm64)"
+    validations:
+      required: true
+
+  - type: input
+    id: student_env
+    attributes:
+      label: "Student PCs (OS & Veyon Version) / ПК учеников (ОС и версия Veyon)"
+      placeholder: "e.g. Windows 11 24H2, official Veyon 4.11.6 (Key file auth)"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "What happened? / Что произошло?"
+      description: "Clear description of the bug and what you expected to happen instead."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to Reproduce / Шаги для воспроизведения"
+      placeholder: |
+        1. Open Veyon Master / Configurator
+        2. Click '...'
+        3. Observe error '...'
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Screenshots or Logs / Скриншоты или логи"
+      description: "Paste any console output, crash logs, or drag & drop screenshots here. Tip: you can run `/Applications/Veyon Master.app/Contents/MacOS/veyon-master` from Terminal to capture logs."
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "Pre-submission Checklist / Чек-лист перед отправкой"
+      options:
+        - label: "I searched existing issues to make sure this isn't a duplicate / Я проверил, что такой issue ещё не создан"
+          required: true
+        - label: "I allowed Local Network access for Veyon in macOS Settings (if network-related) / Я разрешил доступ к локальной сети для Veyon в настройках macOS (если проблема с сетью)"
+          required: false

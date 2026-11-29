@@ -1,0 +1,44 @@
+name: "✨ Feature Request / Предложить улучшение"
+description: "Request a new macOS feature (e.g. macOS Demo Server, Intel x86_64 builds, macOS client service, UI improvements)"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea or need a missing macOS feature? Tell us about your classroom setup and use case!
+        Community interest directly determines which milestones are prioritized next.
+        *(You can write in English or Russian / Можно писать на русском или английском.)*
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: "Feature Area / Область"
+      options:
+        - "macOS Demo Server (broadcast teacher Mac screen to students)"
+        - "macOS Student Client (veyon-service on macOS)"
+        - "Intel Mac (x86_64) / Universal2 builds"
+        - "Apple Developer Signing & Notarization"
+        - "LAN Discovery / Classroom Management"
+        - "macOS UI / UX"
+        - "Other / Другое"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Use Case & Description / Сценарий использования и описание"
+      description: "Describe your classroom setup (number of PCs, OSes) and what problem this feature would solve."
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: help
+    attributes:
+      label: "Community Involvement / Участие"
+      options:
+        - label: "I can help test beta builds in my classroom / Могу помочь протестировать тестовые сборки"
+          required: false
+        - label: "I'm interested in contributing code (PR) / Готов помочь с кодом (PR)"
+          required: false

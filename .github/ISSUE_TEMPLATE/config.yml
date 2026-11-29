@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "📖 Setup Guide & FAQ (EN)"
+    url: https://github.com/krl76/VeyonMacOS#quick-setup-macos-teacher--windows-students-key-file-authentication
+    about: "Step-by-step instructions for connecting macOS Master to Windows/Linux student PCs"
+  - name: "📖 Инструкция по настройке (RU)"
+    url: https://github.com/krl76/VeyonMacOS/blob/main/README.ru.md
+    about: "Пошаговая настройка связки macOS-учитель ↔ Windows/Linux-ученики на русском языке"
+  - name: "⬆️ Upstream Veyon Issues (Windows / Linux core)"
+    url: https://github.com/veyon/veyon/issues
+    about: "Report bugs in official Windows/Linux Veyon Service or core Veyon features upstream"

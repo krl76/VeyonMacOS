@@ -1,15 +1,14 @@
-name: Build macOS DMG
+name: Build macOS Installers
 
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-macos:
@@ -31,7 +30,7 @@ jobs:
         run: |
           brew install cmake ninja pkgconf qtbase qt5compat qttools qtsvg qthttpserver qca libpng jpeg-turbo lzo openldap cyrus-sasl
 
-      - name: Build and package macOS apps & DMG
+      - name: Build and package macOS apps, .pkg & .dmg
         run: |
           ./packaging/macos/build-macos.sh
 
@@ -45,13 +44,5 @@ jobs:
         with:
           name: Veyon-macos-${{ matrix.arch }}
           path: |
-            dist/macos/*.pkg
-            dist/macos/*.dmg
-
-      - name: Attach installers to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
             dist/macos/*.pkg
             dist/macos/*.dmg
