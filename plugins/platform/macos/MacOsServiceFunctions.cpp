@@ -68,7 +68,9 @@ bool MacOsServiceFunctions::setStartMode(const QString& name, StartMode startMod
 {
 	Q_UNUSED(name)
 	Q_UNUSED(startMode)
-	return false;
+	// No local Veyon Service is installed on macOS Master builds; treat autostart
+	// updates during Configurator "Apply" as a clean no-op.
+	return true;
 }
 
 
