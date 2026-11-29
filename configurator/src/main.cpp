@@ -22,6 +22,9 @@ int main(int argc, char** argv)
 
 	// make sure to run as admin
 	if (qEnvironmentVariableIntValue("VEYON_CONFIGURATOR_NO_ELEVATION") == 0 &&
+#ifdef Q_OS_MACOS
+		VeyonConfiguration().isStoreWritable() == false &&
+#endif
 		VeyonCore::platform().coreFunctions().isRunningAsAdmin() == false &&
 		app.arguments().size() <= 1)
 	{

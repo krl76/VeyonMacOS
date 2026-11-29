@@ -34,7 +34,7 @@ function(build_veyon_plugin TARGET)
 		"SOURCES")
 
 	set(LIBRARY_TYPE "MODULE")
-	if(WITH_TESTS)
+	if(WITH_TESTS OR VEYON_BUILD_APPLE)
 		set(LIBRARY_TYPE "SHARED")
 	endif()
 	add_library(${TARGET} ${LIBRARY_TYPE} ${arg_SOURCES})

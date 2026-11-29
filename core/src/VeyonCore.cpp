@@ -149,6 +149,13 @@ QString VeyonCore::pluginDir()
 
 QString VeyonCore::translationsDirectory()
 {
+#ifdef Q_OS_MACOS
+	QDir bundleTranslationsDir(QCoreApplication::applicationDirPath());
+	if (bundleTranslationsDir.cd(QStringLiteral("../Resources/translations")))
+	{
+		return bundleTranslationsDir.absolutePath();
+	}
+#endif
 	return QCoreApplication::applicationDirPath() + QDir::separator() + QStringLiteral(VEYON_TRANSLATIONS_DIR);
 }
 

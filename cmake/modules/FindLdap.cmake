@@ -62,15 +62,15 @@
 
 find_path(Ldap_INCLUDE_DIRS NAMES ldap.h)
 
-if(APPLE)
+find_library(Ldap_LIBRARIES NAMES ldap)
+find_library(Lber_LIBRARIES NAMES lber)
+
+if(APPLE AND NOT Ldap_LIBRARIES)
    find_path(Ldap_LIBRARIES NAMES LDAP
 	  PATHS
 	  /System/Library/Frameworks
 	  /Library/Frameworks
    )
-else()
-   find_library(Ldap_LIBRARIES NAMES ldap)
-   find_library(Lber_LIBRARIES NAMES lber)
 endif()
 
 if(Ldap_LIBRARIES AND Lber_LIBRARIES)

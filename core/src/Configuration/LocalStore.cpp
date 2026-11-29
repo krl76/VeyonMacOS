@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -10,6 +11,10 @@
 
 #include "Configuration/LocalStore.h"
 #include "Configuration/Object.h"
+#ifdef Q_OS_MACOS
+#include "PlatformFilesystemFunctions.h"
+#include "VeyonCore.h"
+#endif
 
 
 namespace Configuration {
@@ -169,6 +174,21 @@ void LocalStore::clear()
 
 QSettings* LocalStore::createSettingsObject() const
 {
+#ifdef Q_OS_MACOS
+	QString baseDir;
+	if (VeyonCore::instance())
+	{
+		const auto& fs = VeyonCore::platform().filesystemFunctions();
+		baseDir = (scope() == Scope::System) ? fs.globalAppDataPath() : fs.personalAppDataPath();
+	}
+	else
+	{
+		baseDir = QDir::homePath() + QStringLiteral("/Library/Application Support/Veyon");
+	}
+
+	QDir().mkpath(baseDir);
+	return new QSettings(baseDir + QStringLiteral("/Veyon.conf"), QSettings::IniFormat);
+#else
 	return new QSettings(
 #ifdef Q_OS_WIN
 		QSettings::Registry64Format,
@@ -178,6 +198,7 @@ QSettings* LocalStore::createSettingsObject() const
 		scope() == Scope::System ? QSettings::SystemScope : QSettings::UserScope,
 		QCoreApplication::organizationName(),
 		QCoreApplication::applicationName());
+#endif
 }
 
 

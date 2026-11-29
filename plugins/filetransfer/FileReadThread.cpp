@@ -42,7 +42,10 @@ bool FileReadThread::start()
 
 	m_timer->singleShot(0, this, [this]() {
 		m_file = new QFile(m_fileName);
-		m_file->open(QFile::ReadOnly);
+		if (m_file->open(QFile::ReadOnly) == false)
+		{
+			vWarning() << "could not open file" << m_fileName;
+		}
 		connect(m_thread, &QThread::finished, m_file, &QObject::deleteLater);
 
 		m_mutex.lock();

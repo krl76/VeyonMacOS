@@ -182,6 +182,12 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 {
 	if (feature == m_shareOwnScreenWindowFeature || feature == m_shareOwnScreenFullScreenFeature)
 	{
+#ifdef Q_OS_MACOS
+		QMessageBox::information(master.mainWindow(), feature.name(),
+								 tr("Sharing your own macOS screen (Demo Server) is not yet supported in this version of Veyon for macOS.\n\n"
+									"You can still share a selected student's Windows screen with other computers."));
+		return false;
+#else
 		// start demo clients
 		controlFeature(feature == m_shareOwnScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
 					   Operation::Start, {}, computerControlInterfaces);
@@ -191,6 +197,7 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 					   {master.localSessionControlInterface().weakPointer()});
 
 		return true;
+#endif
 	}
 
 	if (feature == m_shareUserScreenWindowFeature || feature == m_shareUserScreenFullScreenFeature)

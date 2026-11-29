@@ -1,14 +1,79 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QPluginLoader>
 #include <QRandomGenerator>
 
 #include "CryptoCore.h"
 
+#ifdef Q_OS_MACOS
+namespace {
+
+QString bundledQcaOsslPluginPath()
+{
+	if (QCoreApplication::instance() == nullptr)
+	{
+		return {};
+	}
+
+	const auto candidate = QDir::cleanPath(
+		QCoreApplication::applicationDirPath() + QStringLiteral("/../PlugIns/crypto/libqca-ossl.dylib"));
+	return QFileInfo::exists(candidate) ? candidate : QString();
+}
+
+QCA::MemoryMode prepareBundledQcaEnvironment()
+{
+	const auto pluginPath = bundledQcaOsslPluginPath();
+	if (pluginPath.isEmpty() == false)
+	{
+		// Prevent QCA from scanning system/Homebrew plugin directories whose plugins
+		// may link against a different QtCore framework on the host machine.
+		qputenv("QCA_NO_PLUGINS", "1");
+
+		if (qEnvironmentVariableIsEmpty("OPENSSL_MODULES"))
+		{
+			const auto frameworksDir = QDir::cleanPath(
+				QCoreApplication::applicationDirPath() + QStringLiteral("/../Frameworks"));
+			qputenv("OPENSSL_MODULES", QFile::encodeName(frameworksDir));
+		}
+	}
+
+	return QCA::Practical;
+}
+
+}
+#endif
+
 CryptoCore::CryptoCore() :
+#ifdef Q_OS_MACOS
+	m_qcaInitializer(prepareBundledQcaEnvironment()),
+#else
 	m_qcaInitializer(),
+#endif
 	m_defaultPrivateKey()
 {
+#ifdef Q_OS_MACOS
+	const auto pluginPath = bundledQcaOsslPluginPath();
+	if (pluginPath.isEmpty() == false)
+	{
+		QPluginLoader loader(pluginPath);
+		if (auto* plugin = qobject_cast<QCAPlugin*>(loader.instance()))
+		{
+			if (auto* provider = plugin->createProvider())
+			{
+				QCA::insertProvider(provider);
+			}
+		}
+		else
+		{
+			vWarning() << "Failed to load bundled QCA plugin" << pluginPath << loader.errorString();
+		}
+	}
+#endif
+
 	const auto features = QCA::supportedFeatures();
 
 	vDebug() << "CryptoCore instance created - features supported by QCA" << qcaVersionStr() << features;

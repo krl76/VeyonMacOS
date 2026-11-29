@@ -273,6 +273,27 @@ void PluginManager::reportIncompatiblePlugin(const QString& filePath, const QStr
 
 void PluginManager::initPluginSearchPath()
 {
+#ifdef Q_OS_MACOS
+	for (const auto& relativeDir : {QStringLiteral("../PlugIns/veyon"),
+									QStringLiteral("../PlugIns"),
+									VeyonCore::pluginDir()})
+	{
+		QDir dir(QCoreApplication::applicationDirPath());
+		if (dir.cd(relativeDir))
+		{
+			const auto pluginSearchPath = dir.absolutePath();
+			if (m_pluginSearchPaths.contains(pluginSearchPath) == false)
+			{
+				if (m_noDebugMessages == false)
+				{
+					vDebug() << "Adding plugin search path" << pluginSearchPath;
+				}
+				m_pluginSearchPaths.append(pluginSearchPath);
+				QCoreApplication::addLibraryPath(pluginSearchPath);
+			}
+		}
+	}
+#else
 	QDir dir(QCoreApplication::applicationDirPath());
 	if (dir.cd(VeyonCore::pluginDir()))
 	{
@@ -284,6 +305,7 @@ void PluginManager::initPluginSearchPath()
 		m_pluginSearchPaths.append(pluginSearchPath);
 		QCoreApplication::addLibraryPath(pluginSearchPath);
 	}
+#endif
 #if defined(VEYON_WITH_TESTS)
 	for (const auto& baseDir : {QStringLiteral(CMAKE_BINARY_DIR "/plugins/platform"),
 								QStringLiteral(CMAKE_BINARY_DIR "/plugins/vncserver"),
