@@ -32,6 +32,24 @@ ComputerSelectPanel::ComputerSelectPanel(ComputerManager& computerManager, QWidg
 
 	// set computer tree model as data model
 	ui->treeView->setModel(m_filterProxyModel);
+	ui->treeView->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(ui->treeView, &QTreeView::customContextMenuRequested, this, [this](const QPoint& pos) {
+		const auto proxyIndex = ui->treeView->indexAt(pos);
+		if (proxyIndex.isValid() == false)
+		{
+			return;
+		}
+		const auto sourceIndex = m_filterProxyModel->mapToSource(proxyIndex);
+		auto* model = m_computerManager.computerTreeModel();
+		if (model->data(sourceIndex, NetworkObjectModel::TypeRole).value<NetworkObject::Type>() == NetworkObject::Type::Host)
+		{
+			const auto uid = model->data(sourceIndex, NetworkObjectModel::UidRole).toUuid();
+			if (uid.isNull() == false)
+			{
+				Q_EMIT computerContextMenuRequested(uid, ui->treeView->viewport()->mapToGlobal(pos));
+			}
+		}
+	});
 
 	// set default sort order
 	ui->treeView->sortByColumn(0, Qt::AscendingOrder);

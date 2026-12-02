@@ -11,9 +11,13 @@
 #include <QScreen>
 #include <QShortcut>
 
+#include "BuiltinFeatures.h"
 #include "Computer.h"
 #include "ComputerControlInterface.h"
+#include "FeatureManager.h"
+#include "MonitoringMode.h"
 #include "PlatformCoreFunctions.h"
+#include "PluginManager.h"
 #include "RemoteAccessFeaturePlugin.h"
 #include "RemoteAccessWidget.h"
 #include "Screenshot.h"
@@ -23,6 +27,14 @@
 #include "VeyonMasterInterface.h"
 #include "VncViewWidget.h"
 #include "rfb/keysym.h"
+
+namespace {
+const Feature::Uid ScreenLockFeatureUid(QStringLiteral("ccb535a2-1d24-4cc1-a709-8b47d2b2ac79"));
+const Feature::Uid DemoFeatureUid(QStringLiteral("6f4cd922-b63e-40bf-9451-536065c7cdf9"));
+const Feature::Uid RemoteViewFeatureUid(QStringLiteral("a18e545b-1321-4d4e-ac34-adc421c6e9c8"));
+const Feature::Uid RemoteControlFeatureUid(QStringLiteral("ca00ad68-1709-4abe-85e2-48dff6ccf8a2"));
+const Feature::Uid ScreenshotFeatureUid(QStringLiteral("d5ee3aac-2a87-4d05-b827-0c20344490bd"));
+}
 
 
 // toolbar for remote-control-widget
@@ -87,10 +99,81 @@ RemoteAccessWidgetToolBar::RemoteAccessWidgetToolBar(RemoteAccessWidget* parent,
 	m_sendShortcutButton->setPopupMode(QToolButton::InstantPopup);
 	m_sendShortcutButton->setObjectName(QStringLiteral("shortcuts"));
 
+	const auto master = VeyonCore::instance()->findChild<VeyonMasterInterface*>();
+	const auto disabledFeatures = VeyonCore::config().disabledFeatures();
+
+	if (master)
+	{
+		const auto& lockFeature = VeyonCore::featureManager().feature(ScreenLockFeatureUid);
+		if (lockFeature.isValid() && disabledFeatures.contains(lockFeature.uid().toString()) == false)
+		{
+			m_lockButton = new ToolButton(QPixmap(lockFeature.iconUrl()),
+										  lockFeature.displayName(),
+										  lockFeature.displayNameActive());
+			m_lockButton->setCheckable(true);
+			connect(m_lockButton, &QAbstractButton::clicked, this, [this](bool checked) {
+				auto* m = VeyonCore::instance()->findChild<VeyonMasterInterface*>();
+				auto cci = m_parent->computerControlInterface();
+				if (m == nullptr || cci.isNull())
+				{
+					return;
+				}
+				const auto& feature = VeyonCore::featureManager().feature(ScreenLockFeatureUid);
+				if (checked)
+				{
+					VeyonCore::featureManager().startFeature(*m, feature, {cci});
+				}
+				else
+				{
+					VeyonCore::featureManager().stopFeature(*m, feature, {cci});
+				}
+			});
+		}
+
+		const auto& demoFeature = VeyonCore::featureManager().feature(DemoFeatureUid);
+		if (demoFeature.isValid() && disabledFeatures.contains(demoFeature.uid().toString()) == false)
+		{
+			auto activeLabel = demoFeature.displayNameActive();
+			if (activeLabel == QStringLiteral("Оставить демонстрацию"))
+			{
+				activeLabel = QStringLiteral("Остановить демонстрацию");
+			}
+			m_demoButton = new ToolButton(QPixmap(demoFeature.iconUrl()),
+										  demoFeature.displayName(),
+										  activeLabel);
+			m_demoButton->setCheckable(true);
+			auto* demoMenu = new QMenu(this);
+			connect(demoMenu, &QMenu::aboutToShow, this, &RemoteAccessWidgetToolBar::populateDemoMenu);
+			m_demoButton->setMenu(demoMenu);
+			m_demoButton->setPopupMode(QToolButton::InstantPopup);
+		}
+
+		const bool isRu = (QLocale().language() == QLocale::Russian);
+		m_actionsButton = new ToolButton(QPixmap(QStringLiteral(":/core/presentation-none.png")),
+										 isRu ? QStringLiteral("Функции") : tr("Actions"));
+		auto* actionsMenu = new QMenu(this);
+		connect(actionsMenu, &QMenu::aboutToShow, this, &RemoteAccessWidgetToolBar::populateActionsMenu);
+		m_actionsButton->setMenu(actionsMenu);
+		m_actionsButton->setPopupMode(QToolButton::InstantPopup);
+	}
+
 	auto layout = new QHBoxLayout(this);
 	layout->setContentsMargins(1, 1, 1, 1);
 	layout->setSpacing(1);
+	layout->addSpacing(120);
 	layout->addStretch(0);
+	if (m_lockButton)
+	{
+		layout->addWidget(m_lockButton);
+	}
+	if (m_demoButton)
+	{
+		layout->addWidget(m_demoButton);
+	}
+	if (m_actionsButton)
+	{
+		layout->addWidget(m_actionsButton);
+	}
 	layout->addWidget(m_selectScreenButton);
 	layout->addWidget(m_sendShortcutButton);
 	if (m_viewOnlyButton)
@@ -109,6 +192,10 @@ RemoteAccessWidgetToolBar::RemoteAccessWidgetToolBar(RemoteAccessWidget* parent,
 
 	connect(vncView->computerControlInterface().data(), &ComputerControlInterface::screensChanged,
 			this, &RemoteAccessWidgetToolBar::updateScreens);
+	connect(vncView->computerControlInterface().data(), &ComputerControlInterface::activeFeaturesChanged,
+			this, &RemoteAccessWidgetToolBar::updateFeatureStates);
+
+	updateFeatureStates();
 
 	connect(m_parent, &RemoteAccessWidget::screenChangedInRemoteAccessWidget,
 			this, &RemoteAccessWidgetToolBar::updateScreenSelectActions);
@@ -353,6 +440,187 @@ void RemoteAccessWidgetToolBar::updateScreens()
 	else
 	{
 		m_parent->vncView()->setViewport({});
+	}
+}
+
+
+
+void RemoteAccessWidgetToolBar::updateFeatureStates()
+{
+	auto cci = m_parent->computerControlInterface();
+	if (cci.isNull())
+	{
+		return;
+	}
+
+	const auto& active = cci->activeFeatures();
+
+	if (m_lockButton)
+	{
+		const bool locked = active.contains(ScreenLockFeatureUid);
+		m_lockButton->setChecked(locked);
+	}
+
+	if (m_demoButton)
+	{
+		bool demoActive = active.contains(DemoFeatureUid);
+		if (!demoActive)
+		{
+			const auto& related = VeyonCore::featureManager().relatedFeatures(DemoFeatureUid);
+			for (const auto& f : related)
+			{
+				if (active.contains(f.uid()))
+				{
+					demoActive = true;
+					break;
+				}
+			}
+		}
+		m_demoButton->setChecked(demoActive);
+	}
+}
+
+
+
+void RemoteAccessWidgetToolBar::populateDemoMenu()
+{
+	if (m_demoButton == nullptr || m_demoButton->menu() == nullptr)
+	{
+		return;
+	}
+
+	auto* menu = m_demoButton->menu();
+	menu->clear();
+
+	auto* master = VeyonCore::instance()->findChild<VeyonMasterInterface*>();
+	auto cci = m_parent->computerControlInterface();
+	if (master == nullptr || cci.isNull())
+	{
+		return;
+	}
+
+	const auto& demoFeature = VeyonCore::featureManager().feature(DemoFeatureUid);
+	const auto disabledFeatures = VeyonCore::config().disabledFeatures();
+
+	if (m_demoButton->isChecked())
+	{
+		auto stopLabel = demoFeature.displayNameActive().isEmpty()
+			? tr("Stop demo")
+			: demoFeature.displayNameActive();
+		if (stopLabel == QStringLiteral("Оставить демонстрацию"))
+		{
+			stopLabel = QStringLiteral("Остановить демонстрацию");
+		}
+		menu->addAction(QIcon(QStringLiteral(":/core/media-playback-stop.png")), stopLabel, this, [master]() {
+			master->resetToMonitoringMode();
+		});
+		menu->addSeparator();
+	}
+
+	const auto& related = VeyonCore::featureManager().relatedFeatures(DemoFeatureUid);
+	for (const auto& subFeature : related)
+	{
+		if (subFeature.testFlag(Feature::Flag::Master) &&
+			subFeature.parentUid() == DemoFeatureUid &&
+			disabledFeatures.contains(subFeature.uid().toString()) == false)
+		{
+			menu->addAction(QIcon(subFeature.iconUrl()), subFeature.displayName(), this, [master, cci, subFeature]() {
+				QMetaObject::invokeMethod(master, "selectComputerByUid",
+										  Q_ARG(NetworkObject::Uid, cci->computer().networkObjectUid()));
+				QMetaObject::invokeMethod(master, "runFeature",
+										  Q_ARG(Feature, subFeature));
+			});
+		}
+	}
+}
+
+
+
+void RemoteAccessWidgetToolBar::populateActionsMenu()
+{
+	if (m_actionsButton == nullptr || m_actionsButton->menu() == nullptr)
+	{
+		return;
+	}
+
+	auto* menu = m_actionsButton->menu();
+	menu->clear();
+
+	auto* master = VeyonCore::instance()->findChild<VeyonMasterInterface*>();
+	auto cci = m_parent->computerControlInterface();
+	if (master == nullptr || cci.isNull())
+	{
+		return;
+	}
+
+	const auto disabledFeatures = VeyonCore::config().disabledFeatures();
+	const auto monitoringModeUid = VeyonCore::builtinFeatures().monitoringMode().feature().uid();
+
+	auto pluginUids = VeyonCore::pluginManager().pluginUids();
+	std::sort(pluginUids.begin(), pluginUids.end(), [](const Plugin::Uid a, const Plugin::Uid b) {
+		return a.toString() < b.toString();
+	});
+
+	for (const auto& pluginUid : std::as_const(pluginUids))
+	{
+		for (const auto& feature : VeyonCore::featureManager().features(pluginUid))
+		{
+			if (feature.testFlag(Feature::Flag::Master) == false ||
+				feature.testFlag(Feature::Flag::Meta) ||
+				feature.parentUid().isNull() == false ||
+				disabledFeatures.contains(feature.uid().toString()))
+			{
+				continue;
+			}
+
+			// Skip features already represented directly on the Remote Access toolbar
+			if (feature.uid() == monitoringModeUid ||
+				feature.uid() == ScreenLockFeatureUid ||
+				feature.uid() == DemoFeatureUid ||
+				feature.uid() == RemoteViewFeatureUid ||
+				feature.uid() == RemoteControlFeatureUid ||
+				feature.uid() == ScreenshotFeatureUid)
+			{
+				continue;
+			}
+
+			// Collect enabled sub-features if any (e.g. predefined apps or websites)
+			FeatureList subFeatures;
+			const auto& related = VeyonCore::featureManager().relatedFeatures(feature.uid());
+			for (const auto& rf : related)
+			{
+				if (rf.testFlag(Feature::Flag::Master) &&
+					rf.parentUid() == feature.uid() &&
+					disabledFeatures.contains(rf.uid().toString()) == false)
+				{
+					subFeatures.append(rf);
+				}
+			}
+
+			if (subFeatures.isEmpty() == false)
+			{
+				auto* subMenu = menu->addMenu(QIcon(feature.iconUrl()), feature.displayName());
+				for (const auto& subFeature : subFeatures)
+				{
+					subMenu->addAction(QIcon(subFeature.iconUrl()), subFeature.displayName(), this,
+									   [master, cci, subFeature]() {
+						VeyonCore::featureManager().startFeature(*master, subFeature, {cci});
+					});
+				}
+				subMenu->addSeparator();
+				subMenu->addAction(QIcon(feature.iconUrl()), feature.displayName(), this,
+								   [master, cci, feature]() {
+					VeyonCore::featureManager().startFeature(*master, feature, {cci});
+				});
+			}
+			else
+			{
+				menu->addAction(QIcon(feature.iconUrl()), feature.displayName(), this,
+								[master, cci, feature]() {
+					VeyonCore::featureManager().startFeature(*master, feature, {cci});
+				});
+			}
+		}
 	}
 }
 

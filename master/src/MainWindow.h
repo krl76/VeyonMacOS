@@ -36,6 +36,7 @@ public:
 	void updateModeButtonGroup();
 
 	ComputerControlInterfaceList selectedComputerControlInterfaces() const;
+	void selectComputerByUid(NetworkObject::Uid uid);
 
 protected:
 	void closeEvent(QCloseEvent* event) override;

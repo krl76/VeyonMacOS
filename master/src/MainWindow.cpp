@@ -4,6 +4,7 @@
 #include <QCloseEvent>
 #include <QFileDialog>
 #include <QHostAddress>
+#include <QItemSelectionModel>
 #include <QJsonDocument>
 #include <QKeyEvent>
 #include <QMenu>
@@ -74,6 +75,13 @@ MainWindow::MainWindow(VeyonMaster& masterCore, QWidget* parent) :
 	slideshowSpotlightSplitter->setObjectName(QStringLiteral("SlideshowSpotlightSplitter"));
 
 	auto computerSelectPanel = new ComputerSelectPanel(m_master.computerManager());
+	connect(computerSelectPanel, &ComputerSelectPanel::computerContextMenuRequested,
+			this, [this](NetworkObject::Uid computerUid, QPoint globalPos) {
+		if (ui->computerMonitoringWidget->selectComputerByUid(computerUid))
+		{
+			ui->computerMonitoringWidget->showContextMenu(globalPos);
+		}
+	});
 	auto screenshotManagementPanel = new ScreenshotManagementPanel();
 	auto slideshowPanel = new SlideshowPanel(m_master.userConfig(), ui->computerMonitoringWidget);
 	auto spotlightPanel = new SpotlightPanel(m_master.userConfig(), ui->computerMonitoringWidget);
@@ -261,6 +269,19 @@ MainWindow::MainWindow(VeyonMaster& masterCore, QWidget* parent) :
 	{
 		monitoringModeButton->setChecked(true);
 	}
+
+	if (auto* selModel = ui->computerMonitoringWidget->selectionModel())
+	{
+		connect(selModel, &QItemSelectionModel::selectionChanged, this, [this]() {
+			updateModeButtonGroup();
+			reloadSubFeatures();
+		});
+	}
+
+	connect(&m_master.computerControlListModel(), &ComputerControlListModel::activeFeaturesChanged,
+			this, [this]() {
+		updateModeButtonGroup();
+	});
 }
 
 
@@ -341,6 +362,13 @@ void MainWindow::reloadSubFeatures()
 ComputerControlInterfaceList MainWindow::selectedComputerControlInterfaces() const
 {
 	return ui->computerMonitoringWidget->selectedComputerControlInterfaces();
+}
+
+
+
+void MainWindow::selectComputerByUid(NetworkObject::Uid uid)
+{
+	ui->computerMonitoringWidget->selectComputerByUid(uid);
 }
 
 
@@ -451,9 +479,15 @@ void MainWindow::addFeaturesToToolBar()
 			continue;
 		}
 
+		auto displayNameActive = feature.displayNameActive();
+		if (displayNameActive == QStringLiteral("Оставить демонстрацию"))
+		{
+			displayNameActive = QStringLiteral("Остановить демонстрацию");
+		}
+
 		auto btn = new ToolButton(QIcon(feature.iconUrl()),
 								  feature.displayName(),
-								  feature.displayNameActive(),
+								  displayNameActive,
 								  feature.description(),
 								  feature.shortcut());
 		connect(btn, &QToolButton::clicked, this, [=, this]() {
@@ -513,6 +547,7 @@ void MainWindow::addSubFeaturesToToolButton(QToolButton* button, const Feature& 
 				{
 					button->setChecked(true);
 				}
+				updateModeButtonGroup();
 				reloadSubFeatures();
 			}
 		}
@@ -541,9 +576,59 @@ void MainWindow::updateModeButtonGroup()
 {
 	const auto& monitoringMode = VeyonCore::builtinFeatures().monitoringMode().feature();
 
-	if (m_master.currentMode() == monitoringMode.uid())
+	if (m_master.currentMode() != monitoringMode.uid())
 	{
-		m_modeGroup->button(buttonId(monitoringMode))->setChecked(true);
+		auto modeFeature = VeyonCore::featureManager().feature(m_master.currentMode());
+		const auto targetUid = modeFeature.parentUid().isNull() ? modeFeature.uid() : modeFeature.parentUid();
+		if (auto* btn = m_modeGroup->button(int(qHash(targetUid)))) // clazy:exclude=qt6-qhash-signature
+		{
+			btn->setChecked(true);
+		}
+		return;
+	}
+
+	// Global mode is Monitoring, but if the user has selected computer(s) that currently have
+	// a per-computer mode active (e.g. ScreenLock), reflect that mode on the toolbar button
+	// (e.g. "Заблокировать" -> "Разблокировать") so the status matches the selected computers.
+	const auto selectedInterfaces = selectedComputerControlInterfaces();
+	if (selectedInterfaces.isEmpty() == false)
+	{
+		for (const auto& feature : m_master.features())
+		{
+			if (feature.testFlag(Feature::Flag::Mode) == false ||
+				feature.testFlag(Feature::Flag::Meta) ||
+				feature == monitoringMode)
+			{
+				continue;
+			}
+
+			const auto& relatedFeatures = VeyonCore::featureManager().relatedFeatures(feature.uid());
+			for (const auto& controlInterface : selectedInterfaces)
+			{
+				const bool isActive =
+					controlInterface->designatedModeFeature() == feature.uid() ||
+					controlInterface->activeFeatures().contains(feature.uid()) ||
+					std::find_if(relatedFeatures.begin(), relatedFeatures.end(),
+								 [&controlInterface](const auto& related) {
+						return controlInterface->designatedModeFeature() == related.uid() ||
+							   controlInterface->activeFeatures().contains(related.uid());
+					}) != relatedFeatures.end();
+
+				if (isActive)
+				{
+					if (auto* btn = m_modeGroup->button(buttonId(feature)))
+					{
+						btn->setChecked(true);
+					}
+					return;
+				}
+			}
+		}
+	}
+
+	if (auto* monitoringBtn = m_modeGroup->button(buttonId(monitoringMode)))
+	{
+		monitoringBtn->setChecked(true);
 	}
 }
 

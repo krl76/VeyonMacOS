@@ -43,10 +43,16 @@ private:
 	void updatePosition();
 	void updateConnectionState();
 	void updateScreens();
+	void updateFeatureStates();
+	void populateDemoMenu();
+	void populateActionsMenu();
 
 	RemoteAccessWidget* m_parent;
 	QTimeLine m_showHideTimeLine;
 
+	ToolButton* m_lockButton{nullptr};
+	ToolButton* m_demoButton{nullptr};
+	ToolButton* m_actionsButton{nullptr};
 	ToolButton* m_pinButton;
 	ToolButton* m_viewOnlyButton;
 	ToolButton* m_selectScreenButton;

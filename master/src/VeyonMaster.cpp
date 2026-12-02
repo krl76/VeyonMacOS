@@ -198,29 +198,103 @@ ComputerControlInterfaceList VeyonMaster::filteredComputerControlInterfaces() co
 
 void VeyonMaster::runFeature(const Feature& feature)
 {
-	const auto computerControlInterfaces = filteredComputerControlInterfaces();
+	const auto allFilteredInterfaces = filteredComputerControlInterfaces();
+	const auto selectedInterfaces = selectedComputerControlInterfaces();
+
+	// "Share selected user's screen" uses the selected PC as the demo source and
+	// broadcasts it to all other PCs in the room, so it always needs the full room list.
+	static const Feature::Uid shareUserFullScreenUid(QStringLiteral("b4e542e2-1deb-48ac-910a-bbf8ac9a0bde"));
+	static const Feature::Uid shareUserWindowUid(QStringLiteral("ebfc5ec4-f725-4bfc-a93a-c6d4864c6806"));
+	static const Feature::Uid shareOwnFullScreenUid(QStringLiteral("07b375e1-8ab6-4b48-bcb7-75fb3d56035b"));
+	static const Feature::Uid shareOwnWindowUid(QStringLiteral("68c55fb9-127e-4c9f-9c90-28b998bf1a47"));
+
+	const bool isShareUserScreen = (feature.uid() == shareUserFullScreenUid || feature.uid() == shareUserWindowUid);
+	const bool isShareOwnScreen = (feature.uid() == shareOwnFullScreenUid || feature.uid() == shareOwnWindowUid);
+	const bool applyToSelectedOnly = (!isShareUserScreen && !selectedInterfaces.isEmpty());
+	const auto computerControlInterfaces = applyToSelectedOnly ? selectedInterfaces : allFilteredInterfaces;
 
 	if (feature.testFlag(Feature::Flag::Mode))
 	{
-		stopAllFeatures(computerControlInterfaces);
+		const Feature& monitoringModeFeature = VeyonCore::builtinFeatures().monitoringMode().feature();
 
+		// When a strict subset of computers is selected in the dashboard (not a global room mode),
+		// toggle per-computer modes (e.g. Lock/Unlock or Monitoring) only on those selected computers
+		// without affecting the rest of the classroom.
+		if (applyToSelectedOnly &&
+			!isShareOwnScreen &&
+			selectedInterfaces.size() < allFilteredInterfaces.size() &&
+			m_currentMode == monitoringModeFeature.uid())
+		{
+			const auto& relatedFeatures = VeyonCore::featureManager().relatedFeatures(feature.uid());
+			bool alreadyActive = false;
+			for (const auto& controlInterface : selectedInterfaces)
+			{
+				if (controlInterface->designatedModeFeature() == feature.uid() ||
+					controlInterface->activeFeatures().contains(feature.uid()) ||
+					std::find_if(relatedFeatures.begin(), relatedFeatures.end(),
+								 [&controlInterface](const auto& related) {
+						return controlInterface->designatedModeFeature() == related.uid() ||
+							   controlInterface->activeFeatures().contains(related.uid());
+					}) != relatedFeatures.end())
+				{
+					alreadyActive = true;
+					break;
+				}
+			}
+
+			stopAllFeatures(selectedInterfaces);
+
+			if (alreadyActive || feature == monitoringModeFeature)
+			{
+				VeyonCore::featureManager().startFeature(*this, monitoringModeFeature, selectedInterfaces);
+			}
+			else
+			{
+				VeyonCore::featureManager().startFeature(*this, feature, selectedInterfaces);
+			}
+
+			if (m_mainWindow)
+			{
+				m_mainWindow->updateModeButtonGroup();
+			}
+
+			return;
+		}
+
+		// If exiting an active global mode (e.g. clicking "Stop demo" or "Monitoring"),
+		// stop across all filtered computers so no student PC stays stuck in the old mode.
 		if (m_currentMode == feature.uid() ||
 			subFeatures(feature.uid()).contains(VeyonCore::featureManager().feature(m_currentMode)))
 		{
-			const Feature& monitoringModeFeature = VeyonCore::builtinFeatures().monitoringMode().feature();
-
-			VeyonCore::featureManager().startFeature(*this, monitoringModeFeature, computerControlInterfaces);
+			stopAllFeatures(allFilteredInterfaces);
+			VeyonCore::featureManager().startFeature(*this, monitoringModeFeature, allFilteredInterfaces);
 			m_currentMode = monitoringModeFeature.uid();
 		}
 		else
 		{
+			stopAllFeatures(computerControlInterfaces);
 			VeyonCore::featureManager().startFeature(*this, feature, computerControlInterfaces);
 			m_currentMode = feature.uid();
+		}
+
+		if (m_mainWindow)
+		{
+			m_mainWindow->updateModeButtonGroup();
 		}
 	}
 	else
 	{
 		VeyonCore::featureManager().startFeature(*this, feature, computerControlInterfaces);
+	}
+}
+
+
+
+void VeyonMaster::selectComputerByUid(const NetworkObject::Uid& uid)
+{
+	if (m_mainWindow)
+	{
+		m_mainWindow->selectComputerByUid(uid);
 	}
 }
 

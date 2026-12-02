@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QApplication>
+#include <QKeyEvent>
+#include <QLocale>
 #include <QMenu>
 #include <QScrollBar>
 #include <QShowEvent>
@@ -46,7 +48,21 @@ ComputerMonitoringWidget::ComputerMonitoringWidget(QWidget* parent) :
 
 	connect(this, &QListView::doubleClicked, this, &ComputerMonitoringWidget::runDoubleClickFeature);
 	connect(this, &QListView::customContextMenuRequested,
-			this, [this](QPoint pos) { showContextMenu(mapToGlobal(pos)); });
+			this, [this](QPoint pos) {
+		const auto clickedIndex = indexAt(pos);
+		if (clickedIndex.isValid())
+		{
+			if (selectionModel()->isSelected(clickedIndex) == false)
+			{
+				selectionModel()->setCurrentIndex(clickedIndex, QItemSelectionModel::ClearAndSelect);
+			}
+		}
+		else
+		{
+			clearSelection();
+		}
+		showContextMenu(mapToGlobal(pos));
+	});
 
 	connect(dataModel(), &ComputerMonitoringModel::dataChanged,
 			this, &ComputerMonitoringWidget::handleSizeHintChanges);
@@ -164,6 +180,29 @@ void ComputerMonitoringWidget::showContextMenu(QPoint globalPos)
 
 
 
+bool ComputerMonitoringWidget::selectComputerByUid(NetworkObject::Uid uid)
+{
+	if (uid.isNull() || model() == nullptr)
+	{
+		return false;
+	}
+
+	for (int row = 0; row < model()->rowCount(); ++row)
+	{
+		const auto idx = model()->index(row, 0);
+		if (model()->data(idx, ComputerControlListModel::UidRole).toUuid() == uid)
+		{
+			selectionModel()->setCurrentIndex(idx, QItemSelectionModel::ClearAndSelect);
+			scrollTo(idx);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+
+
 void ComputerMonitoringWidget::setIconSize(const QSize& size)
 {
 	QAbstractItemView::setIconSize(size);
@@ -215,6 +254,34 @@ void ComputerMonitoringWidget::populateFeatureMenu(const ComputerControlInterfac
 	Plugin::Uid previousPluginUid;
 
 	m_featureMenu->clear();
+
+	// Show a clear target header so the teacher immediately sees which PC(s) the menu affects
+	const bool isRu = (QLocale::system().language() == QLocale::Russian);
+	QString targetLabel;
+	if (computerControlInterfaces.size() == 1)
+	{
+		targetLabel = computerControlInterfaces.constFirst()->computerName();
+	}
+	else if (computerControlInterfaces.size() > 1)
+	{
+		targetLabel = isRu
+			? QStringLiteral("Выбрано компьютеров: %1").arg(computerControlInterfaces.size())
+			: tr("Selected computers: %1").arg(computerControlInterfaces.size());
+	}
+	else
+	{
+		const int totalCount = master() ? master()->filteredComputerControlInterfaces().size() : 0;
+		targetLabel = isRu
+			? QStringLiteral("Все компьютеры (%1)").arg(totalCount)
+			: tr("All computers (%1)").arg(totalCount);
+	}
+
+	auto* headerAction = m_featureMenu->addAction(targetLabel);
+	headerAction->setEnabled(false);
+	QFont headerFont = headerAction->font();
+	headerFont.setBold(true);
+	headerAction->setFont(headerFont);
+	m_featureMenu->addSeparator();
 
 	for (const auto& feature : master()->features())
 	{
@@ -386,6 +453,20 @@ void ComputerMonitoringWidget::mouseMoveEvent(QMouseEvent* event)
 		m_ignoreNumberOfMouseEvents--;
 		event->accept();
 	}
+}
+
+
+
+void ComputerMonitoringWidget::keyPressEvent(QKeyEvent* event)
+{
+	if (event->key() == Qt::Key_Escape && selectionModel() && selectionModel()->hasSelection())
+	{
+		clearSelection();
+		event->accept();
+		return;
+	}
+
+	FlexibleListView::keyPressEvent(event);
 }
 
 

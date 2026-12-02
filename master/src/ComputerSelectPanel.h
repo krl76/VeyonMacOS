@@ -4,7 +4,10 @@
 #pragma once
 
 #include <QModelIndexList>
+#include <QPoint>
 #include <QWidget>
+
+#include "NetworkObject.h"
 
 class QSortFilterProxyModel;
 
@@ -22,6 +25,9 @@ public:
 	~ComputerSelectPanel() override;
 
 	bool eventFilter(QObject* watched, QEvent* event) override;
+
+Q_SIGNALS:
+	void computerContextMenuRequested(NetworkObject::Uid computerUid, QPoint globalPos);
 
 private Q_SLOTS:
 	void addLocation();

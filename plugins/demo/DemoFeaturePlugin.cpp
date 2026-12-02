@@ -856,7 +856,8 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 		{
 			m_demoServerClients += computerControlInterface;
 
-			if (disableUpdates)
+			if (disableUpdates &&
+				computerControlInterface->updateMode() != ComputerControlInterface::UpdateMode::Live)
 			{
 				computerControlInterface->setUpdateMode(ComputerControlInterface::UpdateMode::Disabled);
 			}

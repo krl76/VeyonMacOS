@@ -76,6 +76,7 @@ public:
 
 public Q_SLOTS:
 	void runFeature(const Feature& feature);
+	void selectComputerByUid(const NetworkObject::Uid& uid);
 	void enforceDesignatedMode(const QModelIndex& index);
 	void stopAllFeatures(const ComputerControlInterfaceList& computerControlInterfaces);
 
