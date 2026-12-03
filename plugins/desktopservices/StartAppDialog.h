@@ -5,6 +5,8 @@
 
 #include <QDialog>
 
+#include "ComputerControlInterface.h"
+
 namespace Ui {
 class StartAppDialog;
 }
@@ -13,7 +15,7 @@ class StartAppDialog : public QDialog
 {
 	Q_OBJECT
 public:
-	explicit StartAppDialog(QWidget* parent);
+	explicit StartAppDialog(QWidget* parent, const ComputerControlInterfaceList& interfaces = {});
 	~StartAppDialog() override;
 
 	const QString& apps() const
@@ -36,6 +38,7 @@ private:
 	void accept() override;
 
 	Ui::StartAppDialog* ui;
+	ComputerControlInterfaceList m_interfaces;
 	QString m_apps;
 	bool m_remember;
 	QString m_presetName;

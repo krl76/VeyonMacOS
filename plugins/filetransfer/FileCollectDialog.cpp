@@ -14,6 +14,8 @@
 #include "FileSystemBrowser.h"
 #include "Filesystem.h"
 #include "ProgressItemDelegate.h"
+#include "RemoteFileBrowserDialog.h"
+#include "VeyonCore.h"
 
 #include "ui_FileCollectDialog.h"
 
@@ -38,6 +40,25 @@ FileCollectDialog::FileCollectDialog(FileCollectController* controller, QWidget*
 
 	// Initialize destination directory
 	ui->destinationDirectoryEdit->setText(m_controller->destinationDirectory());
+
+	const auto darkSuffix = VeyonCore::useDarkMode() ? QStringLiteral("-dark") : QString();
+	ui->browseSourceDirectoryButton->setIcon(QIcon(QStringLiteral(":/core/document-open%1.png").arg(darkSuffix)));
+	ui->browseDestinationDirectoryButton->setIcon(QIcon(QStringLiteral(":/core/document-open%1.png").arg(darkSuffix)));
+
+	connect(ui->browseSourceDirectoryButton, &QAbstractButton::clicked, this, [this]() {
+		RemoteFileBrowserDialog dlg(m_controller->interfaces(),
+									RemoteFileBrowserDialog::Mode::SelectFiles,
+									ui->sourceDirectoryEdit->text().trimmed(),
+									this);
+		if (dlg.exec() == QDialog::Accepted)
+		{
+			ui->sourceDirectoryEdit->setText(dlg.selectedDirectory());
+			if (dlg.selectedFileNames().isEmpty() == false)
+			{
+				ui->filePatternEdit->setText(dlg.selectedFileNames().join(QLatin1Char(';')));
+			}
+		}
+	});
 
 	connect(ui->browseDestinationDirectoryButton, &QAbstractButton::clicked, this, [this]() {
 		const auto dir = QFileDialog::getExistingDirectory(this, tr("Select destination directory"),

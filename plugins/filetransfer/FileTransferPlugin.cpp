@@ -11,6 +11,7 @@
 #include "FeatureWorkerManager.h"
 #include "FileCollectDialog.h"
 #include "FileCollectWorker.h"
+#include "FileManagerWindow.h"
 #include "FileTransferConfigurationPage.h"
 #include "FileTransferController.h"
 #include "FileTransferDialog.h"
@@ -19,6 +20,9 @@
 #include "Filesystem.h"
 #include "PlatformCoreFunctions.h"
 #include "PlatformFilesystemFunctions.h"
+#include "RemoteFileSystemClient.h"
+#include "RemoteFileSystemProtocol.h"
+#include "RemoteFileSystemWorker.h"
 #include "SystemTrayIcon.h"
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
@@ -68,6 +72,13 @@ FileTransferPlugin::FileTransferPlugin(QObject* parent) :
 						  tr("Collect"), {},
 						  tr("Click this button to collect files from all computers to your computer."),
 						  QStringLiteral(":/filetransfer/collect-files.png")),
+	m_fileManagerFeature(QStringLiteral("FileManager"),
+						 Feature::Flag::Action | Feature::Flag::AllComponents,
+						 RemoteFileSystem::featureUid(),
+						 Feature::Uid(),
+						 tr("File manager"), {},
+						 tr("Click this button to browse and manage files on remote computers."),
+						 QStringLiteral(":/core/document-open.png")),
 	m_configuration(&VeyonCore::config())
 {
 }
@@ -157,6 +168,15 @@ bool FileTransferPlugin::startFeature(VeyonMasterInterface& master, const Featur
 		return true;
 	}
 
+	if (feature == m_fileManagerFeature)
+	{
+		auto* window = new FileManagerWindow(this, computerControlInterfaces, master.mainWindow());
+		window->show();
+		window->raise();
+		window->activateWindow();
+		return true;
+	}
+
 	return false;
 }
 
@@ -164,6 +184,11 @@ bool FileTransferPlugin::startFeature(VeyonMasterInterface& master, const Featur
 
 bool FileTransferPlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface, const FeatureMessage& message)
 {
+	if (message.featureUid() == m_fileManagerFeature.uid())
+	{
+		return RemoteFileSystemClient::dispatchFeatureMessage(computerControlInterface, message);
+	}
+
 	if (message.featureUid() == m_collectFilesFeature.uid())
 	{
 		const auto collectionId = message.argument(Argument::CollectionId).toUuid();
@@ -269,12 +294,42 @@ bool FileTransferPlugin::handleFeatureMessage(VeyonServerInterface& server,
 		return true;
 	}
 
+	if (message.featureUid() == m_fileManagerFeature.uid())
+	{
+		if (message.command<RemoteFileSystem::Command>() == RemoteFileSystem::Command::StopWorker)
+		{
+			m_fileManagerContexts.clear();
+			server.featureWorkerManager().stopWorker(message.featureUid());
+			return true;
+		}
+
+		const auto requestId = message.argument(RemoteFileSystem::Argument::RequestId).toUuid();
+		if (requestId.isNull() == false)
+		{
+			if (m_fileManagerContexts.size() > 256)
+			{
+				m_fileManagerContexts.clear();
+			}
+			m_fileManagerContexts[requestId] = messageContext;
+		}
+
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		return true;
+	}
+
 	return false;
 }
 
 
 bool FileTransferPlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server, const FeatureMessage& message)
 {
+	if (message.featureUid() == m_fileManagerFeature.uid() &&
+		message.hasArgument(RemoteFileSystem::Argument::RequestId))
+	{
+		const auto requestId = message.argument(RemoteFileSystem::Argument::RequestId).toUuid();
+		return server.sendFeatureMessageReply(m_fileManagerContexts.take(requestId), message);
+	}
+
 	if (message.featureUid() == m_collectFilesFeature.uid() &&
 		message.hasArgument(Argument::CollectionId))
 	{
@@ -300,6 +355,15 @@ bool FileTransferPlugin::handleFeatureMessage(VeyonWorkerInterface& worker, cons
 	if (m_collectFilesFeature.uid() == message.featureUid())
 	{
 		return handleCollectFilesMessage(worker, message);
+	}
+
+	if (m_fileManagerFeature.uid() == message.featureUid())
+	{
+		if (m_remoteFileSystemWorker == nullptr)
+		{
+			m_remoteFileSystemWorker = new RemoteFileSystemWorker(this);
+		}
+		return m_remoteFileSystemWorker->handleFeatureMessage(worker, message);
 	}
 
 	return false;
@@ -494,6 +558,28 @@ ConfigurationPage* FileTransferPlugin::createConfigurationPage()
 
 
 
+FileTransferController* FileTransferPlugin::fileTransferController()
+{
+	if (m_fileTransferController == nullptr)
+	{
+		m_fileTransferController = new FileTransferController(this);
+	}
+	return m_fileTransferController;
+}
+
+
+
+FileCollectController* FileTransferPlugin::fileCollectController()
+{
+	if (m_fileCollectController == nullptr)
+	{
+		m_fileCollectController = new FileCollectController(this);
+	}
+	return m_fileCollectController;
+}
+
+
+
 bool FileTransferPlugin::handleDistributeFilesMessage(const FeatureMessage& message)
 {
 	switch (message.command<FeatureCommand>())
@@ -544,6 +630,13 @@ bool FileTransferPlugin::handleDistributeFilesMessage(const FeatureMessage& mess
 			{
 				QMessageBox::critical(nullptr, tr("File transfer"),
 									  tr("Could not receive the file because its name is invalid."));
+				return true;
+			}
+			const auto parentDir = QFileInfo(m_currentFileName).absolutePath();
+			if (QDir(parentDir).exists() == false && VeyonCore::filesystem().ensurePathExists(parentDir) == false)
+			{
+				QMessageBox::critical(nullptr, tr("File transfer"),
+									  tr("Could not receive the file because the destination directory could not be created."));
 				return true;
 			}
 		}

@@ -1,4 +1,5 @@
-<?xml version="1.0" ?><!DOCTYPE TS><TS version="2.1" language="ru">
+<?xml version='1.0' encoding='utf-8'?>
+<TS version="2.1" language="ru">
 <context>
     <name>AboutDialog</name>
     <message>
@@ -32,7 +33,7 @@
     <message>
         <source>Current language not translated yet (or native English).
 
-If you&apos;re interested in translating Veyon into your local or another language or want to improve an existing translation, please contact a Veyon developer!</source>
+If you're interested in translating Veyon into your local or another language or want to improve an existing translation, please contact a Veyon developer!</source>
         <translation>Перевод на данный язык ещё не осуществлён.
 
 Чтобы добавить перевод программы Veyon на новый язык или улучшить уже существующий, пожалуйста, свяжитесь с разработчиками Veyon!</translation>
@@ -167,7 +168,7 @@ If you&apos;re interested in translating Veyon into your local or another langua
         <translation>Описание правила:</translation>
     </message>
     <message>
-        <source>Invert all conditions (&quot;is/has&quot; interpreted as &quot;is/has not&quot;)</source>
+        <source>Invert all conditions ("is/has" interpreted as "is/has not")</source>
         <translation>Инвертировать все условия («быть / иметь» интерпретируется как «не быть / не иметь»)</translation>
     </message>
     <message>
@@ -333,8 +334,8 @@ If you&apos;re interested in translating Veyon into your local or another langua
         <translation>3) Экспортируйте открытый ключ и импортируйте его на всех клиентских компьютерах с тем же именем.</translation>
     </message>
     <message>
-        <source>Please refer to the &lt;a href=&quot;https://veyon.readthedocs.io/en/latest/admin/index.html&quot;&gt;Veyon Administrator Manual&lt;/a&gt; for more information.</source>
-        <translation>Дополнительную информацию см. &lt;a href=&quot;https://veyon.readthedocs.io/en/latest/admin/index.html&quot;&gt;в Руководстве администратора Veyon&lt;/a&gt;.</translation>
+        <source>Please refer to the &lt;a href="https://veyon.readthedocs.io/en/latest/admin/index.html"&gt;Veyon Administrator Manual&lt;/a&gt; for more information.</source>
+        <translation>Дополнительную информацию см. &lt;a href="https://veyon.readthedocs.io/en/latest/admin/index.html"&gt;в Руководстве администратора Veyon&lt;/a&gt;.</translation>
     </message>
     <message>
         <source>Key file directories</source>
@@ -395,8 +396,8 @@ The public key is used on client computers to authenticate incoming connection r
         <translation>Введите имя группы пользователей или роли, для которой необходимо создать ключевую пару аутентификации:</translation>
     </message>
     <message>
-        <source>Do you really want to delete authentication key &quot;%1/%2&quot;?</source>
-        <translation>Действительно удалить ключ аутентификации &quot;%1/%2&quot;?</translation>
+        <source>Do you really want to delete authentication key "%1/%2"?</source>
+        <translation>Действительно удалить ключ аутентификации "%1/%2"?</translation>
     </message>
     <message>
         <source>Please select a key to delete!</source>
@@ -407,8 +408,8 @@ The public key is used on client computers to authenticate incoming connection r
         <translation>Выберите ключ для экспорта!</translation>
     </message>
     <message>
-        <source>Please select a user group which to grant access to key &quot;%1&quot;:</source>
-        <translation>Выберите группу пользователей, которая предоставит доступ к ключу &quot;%1&quot;:</translation>
+        <source>Please select a user group which to grant access to key "%1":</source>
+        <translation>Выберите группу пользователей, которая предоставит доступ к ключу "%1":</translation>
     </message>
     <message>
         <source>Please select a key which to set the access group for!</source>
@@ -434,120 +435,120 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Имя ключа содержит недопустимые символы!</translation>
     </message>
     <message>
-        <source>Invalid key type specified! Please specify &quot;%1&quot; or &quot;%2&quot;.</source>
-        <translation>Указан недопустимый тип ключа! Укажите &quot;%1&quot; или &quot;%2&quot;.</translation>
+        <source>Invalid key type specified! Please specify "%1" or "%2".</source>
+        <translation>Указан недопустимый тип ключа! Укажите "%1" или "%2".</translation>
     </message>
     <message>
-        <source>Specified key does not exist! Please use the &quot;list&quot; command to list all installed keys.</source>
-        <translation>Указанный ключ не существует! Пожалуйста, используйте команду &quot;list&quot;, чтобы перечислить все установленные ключи.</translation>
+        <source>Specified key does not exist! Please use the "list" command to list all installed keys.</source>
+        <translation>Указанный ключ не существует! Пожалуйста, используйте команду "list", чтобы перечислить все установленные ключи.</translation>
     </message>
     <message>
-        <source>One or more key files already exist! Please delete them using the &quot;delete&quot; command.</source>
-        <translation>Один или несколько ключевых файлов уже существуют! Удалите их, используя команду &quot;удалить&quot;.</translation>
+        <source>One or more key files already exist! Please delete them using the "delete" command.</source>
+        <translation>Один или несколько ключевых файлов уже существуют! Удалите их, используя команду "удалить".</translation>
     </message>
     <message>
-        <source>Creating new key pair for &quot;%1&quot;</source>
-        <translation>Создание новой ключевой пары для &quot;%1&quot;</translation>
+        <source>Creating new key pair for "%1"</source>
+        <translation>Создание новой ключевой пары для "%1"</translation>
     </message>
     <message>
         <source>Failed to create public or private key!</source>
         <translation>Не удалось создать открытый или закрытый ключ!</translation>
     </message>
     <message>
-        <source>Newly created key pair has been saved to &quot;%1&quot; and &quot;%2&quot;.</source>
-        <translation>Вновь созданная пара ключей была сохранена в &quot;%1&quot; и &quot;%2&quot;.</translation>
+        <source>Newly created key pair has been saved to "%1" and "%2".</source>
+        <translation>Вновь созданная пара ключей была сохранена в "%1" и "%2".</translation>
     </message>
     <message>
-        <source>Could not remove key file &quot;%1&quot;!</source>
-        <translation>Не удалось удалить файл ключа &quot;%1&quot;!</translation>
+        <source>Could not remove key file "%1"!</source>
+        <translation>Не удалось удалить файл ключа "%1"!</translation>
     </message>
     <message>
-        <source>Could not remove key file directory &quot;%1&quot;!</source>
-        <translation>Не удалось удалить каталог файла ключа &quot;%1&quot;!</translation>
+        <source>Could not remove key file directory "%1"!</source>
+        <translation>Не удалось удалить каталог файла ключа "%1"!</translation>
     </message>
     <message>
         <source>Failed to create directory for output file.</source>
         <translation>Не удалось создать каталог для файла вывода данных.</translation>
     </message>
     <message>
-        <source>File &quot;%1&quot; already exists.</source>
-        <translation>Файл &quot;%1&quot; уже существует.</translation>
+        <source>File "%1" already exists.</source>
+        <translation>Файл "%1" уже существует.</translation>
     </message>
     <message>
         <source>Failed to write output file.</source>
         <translation>Не удалось выполнить запись в файл вывода.</translation>
     </message>
     <message>
-        <source>Key &quot;%1/%2&quot; has been exported to &quot;%3&quot; successfully.</source>
-        <translation>Ключ &quot;%1/%2&quot; был успешно экспортирован в &quot;%3&quot;.</translation>
+        <source>Key "%1/%2" has been exported to "%3" successfully.</source>
+        <translation>Ключ "%1/%2" был успешно экспортирован в "%3".</translation>
     </message>
     <message>
         <source>Failed read input file.</source>
         <translation>Не удалось прочитать файл входных данных.</translation>
     </message>
     <message>
-        <source>File &quot;%1&quot; does not contain a valid private key!</source>
-        <translation>В файле &quot;%1&quot; не содержится корректного закрытого ключа!</translation>
+        <source>File "%1" does not contain a valid private key!</source>
+        <translation>В файле "%1" не содержится корректного закрытого ключа!</translation>
     </message>
     <message>
-        <source>File &quot;%1&quot; does not contain a valid public key!</source>
-        <translation>В файле &quot;%1&quot; не содержится корректного открытого ключа!</translation>
+        <source>File "%1" does not contain a valid public key!</source>
+        <translation>В файле "%1" не содержится корректного открытого ключа!</translation>
     </message>
     <message>
         <source>Failed to create directory for key file.</source>
         <translation>Не удалось создать каталог для файла ключа.</translation>
     </message>
     <message>
-        <source>Failed to write key file &quot;%1&quot;.</source>
-        <translation>Не удалось записать файл ключа &quot;%1&quot;.</translation>
+        <source>Failed to write key file "%1".</source>
+        <translation>Не удалось записать файл ключа "%1".</translation>
     </message>
     <message>
-        <source>Failed to set permissions for key file &quot;%1&quot;!</source>
-        <translation>Не удалось установить права доступа к файлу ключа &quot;%1&quot;!</translation>
+        <source>Failed to set permissions for key file "%1"!</source>
+        <translation>Не удалось установить права доступа к файлу ключа "%1"!</translation>
     </message>
     <message>
-        <source>Key &quot;%1/%2&quot; has been imported successfully. Please check file permissions of &quot;%3&quot; in order to prevent unauthorized accesses.</source>
-        <translation>Ключ &quot;%1/%2&quot; был успешно импортирован. Пожалуйста, проверьте права доступа к файлу &quot;%3&quot;, чтобы предотвратить неуполномоченный доступ.</translation>
+        <source>Key "%1/%2" has been imported successfully. Please check file permissions of "%3" in order to prevent unauthorized accesses.</source>
+        <translation>Ключ "%1/%2" был успешно импортирован. Пожалуйста, проверьте права доступа к файлу "%3", чтобы предотвратить неуполномоченный доступ.</translation>
     </message>
     <message>
         <source>Failed to convert private key to public key</source>
         <translation>Не удалось превратить закрытый ключ в открытый</translation>
     </message>
     <message>
-        <source>Failed to create directory for private key file &quot;%1&quot;.</source>
-        <translation>Не удалось создать каталог файла закрытого ключа &quot;%1&quot;.</translation>
+        <source>Failed to create directory for private key file "%1".</source>
+        <translation>Не удалось создать каталог файла закрытого ключа "%1".</translation>
     </message>
     <message>
-        <source>Failed to save private key in file &quot;%1&quot;!</source>
-        <translation>Не удалось сохранить закрытый ключ в файл &quot;%1&quot;!</translation>
+        <source>Failed to save private key in file "%1"!</source>
+        <translation>Не удалось сохранить закрытый ключ в файл "%1"!</translation>
     </message>
     <message>
-        <source>Failed to set permissions for private key file &quot;%1&quot;!</source>
-        <translation>Не удалось установить права доступа к файлу закрытого ключа &quot;%1&quot;!</translation>
+        <source>Failed to set permissions for private key file "%1"!</source>
+        <translation>Не удалось установить права доступа к файлу закрытого ключа "%1"!</translation>
     </message>
     <message>
-        <source>Failed to create directory for public key file &quot;%1&quot;.</source>
-        <translation>Не удалось создать каталог для файла открытого ключа &quot;%1&quot;.</translation>
+        <source>Failed to create directory for public key file "%1".</source>
+        <translation>Не удалось создать каталог для файла открытого ключа "%1".</translation>
     </message>
     <message>
-        <source>Failed to save public key in file &quot;%1&quot;!</source>
-        <translation>Не удалось сохранить открытый ключ в файл &quot;%1&quot;!</translation>
+        <source>Failed to save public key in file "%1"!</source>
+        <translation>Не удалось сохранить открытый ключ в файл "%1"!</translation>
     </message>
     <message>
-        <source>Failed to set permissions for public key file &quot;%1&quot;!</source>
-        <translation>Не удалось установить права доступа к файлу открытого ключа &quot;%1&quot;!</translation>
+        <source>Failed to set permissions for public key file "%1"!</source>
+        <translation>Не удалось установить права доступа к файлу открытого ключа "%1"!</translation>
     </message>
     <message>
-        <source>Failed to set owner of key file &quot;%1&quot; to &quot;%2&quot;.</source>
-        <translation>Не удалось установить владельца файла ключа &quot;%1&quot; в значение &quot;%2&quot;.</translation>
+        <source>Failed to set owner of key file "%1" to "%2".</source>
+        <translation>Не удалось установить владельца файла ключа "%1" в значение "%2".</translation>
     </message>
     <message>
-        <source>Failed to set permissions for key file &quot;%1&quot;.</source>
-        <translation>Не удалось установить права доступа к файлу ключа &quot;%1&quot;.</translation>
+        <source>Failed to set permissions for key file "%1".</source>
+        <translation>Не удалось установить права доступа к файлу ключа "%1".</translation>
     </message>
     <message>
-        <source>Key &quot;%1&quot; is now accessible by user group &quot;%2&quot;.</source>
-        <translation>Ключ &quot;%1&quot; теперь доступен для группы пользователей &quot;%2&quot;.</translation>
+        <source>Key "%1" is now accessible by user group "%2".</source>
+        <translation>Ключ "%1" теперь доступен для группы пользователей "%2".</translation>
     </message>
     <message>
         <source>&lt;N/A&gt;</source>
@@ -605,7 +606,7 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>КЛЮЧ</translation>
     </message>
     <message>
-        <source>This command deletes the authentication key &lt;KEY&gt; from the configured key directory. Please note that a key can&apos;t be recovered once it has been deleted.</source>
+        <source>This command deletes the authentication key &lt;KEY&gt; from the configured key directory. Please note that a key can't be recovered once it has been deleted.</source>
         <translation>Эта команда удаляет ключ аутентификации &lt;КЛЮЧ&gt; из настроенного каталога ключей. Пожалуйста, обратите внимание, что после изъятия ключ нельзя будет восстановить.</translation>
     </message>
     <message>
@@ -625,8 +626,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Эта команда импортирует ключ аутентификации &lt;КЛЮЧ&gt; из файла &lt;файл&gt; Если файл &lt;ФАЙЛ&gt; не указан, то его название будет построено на основе данных о названии и типе ключа &lt;КЛЮЧ&gt;.</translation>
     </message>
     <message>
-        <source>This command lists all available authentication keys in the configured key directory. If the option &quot;%1&quot; is specified a table with key details will be displayed instead. Some details might be missing if a key is not accessible e.g. due to the lack of read permissions.</source>
-        <translation>Эта команда выводит список всех ключей аутентификации в настроенном каталоге ключей. Если выбрана опция &quot;%1&quot;, то вместо списка будет выведена таблица с подробностями про ключи. Некоторые параметры ключа могут быть не показаны, если доступ к ключу ограничен, например, из-за нехватки прав на чтение файла ключа.</translation>
+        <source>This command lists all available authentication keys in the configured key directory. If the option "%1" is specified a table with key details will be displayed instead. Some details might be missing if a key is not accessible e.g. due to the lack of read permissions.</source>
+        <translation>Эта команда выводит список всех ключей аутентификации в настроенном каталоге ключей. Если выбрана опция "%1", то вместо списка будет выведена таблица с подробностями про ключи. Некоторые параметры ключа могут быть не показаны, если доступ к ключу ограничен, например, из-за нехватки прав на чтение файла ключа.</translation>
     </message>
     <message>
         <source>ACCESS GROUP</source>
@@ -641,8 +642,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Указанная команда не существует, или для неё недоступна справка.</translation>
     </message>
     <message>
-        <source>Please specify the key name (e.g. &quot;teacher/public&quot;) as the first argument.</source>
-        <translation>Укажите имя ключа (например, &quot;teacher/public&quot;) в качестве первого аргумента.</translation>
+        <source>Please specify the key name (e.g. "teacher/public") as the first argument.</source>
+        <translation>Укажите имя ключа (например, "teacher/public") в качестве первого аргумента.</translation>
     </message>
     <message>
         <source>TYPE</source>
@@ -715,6 +716,14 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Переместить выбранный компьютер вниз</translation>
     </message>
     <message>
+        <source>Scan local network for Veyon computers</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Scan network...</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Name</source>
         <translation>Имя</translation>
     </message>
@@ -743,8 +752,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Переместить выбранное место вниз</translation>
     </message>
     <message>
-        <source>The import of CSV files is possible through the command line interface. For more information, see the &lt;a href=&quot;https://docs.veyon.io/en/latest/admin/cli.html#network-object-directory&quot;&gt;online documentation&lt;/a&gt;.</source>
-        <translation>Импорт файлов CSV можно выполнить с помощью интерфейса командной строки. Подробное описание можно найти в &lt;a href=&quot;https://docs.veyon.io/en/latest/admin/cli.html#network-object-directory&quot;&gt;интернет-документации&lt;/a&gt;.</translation>
+        <source>The import of CSV files is possible through the command line interface. For more information, see the &lt;a href="https://docs.veyon.io/en/latest/admin/cli.html#network-object-directory"&gt;online documentation&lt;/a&gt;.</source>
+        <translation>Импорт файлов CSV можно выполнить с помощью интерфейса командной строки. Подробное описание можно найти в &lt;a href="https://docs.veyon.io/en/latest/admin/cli.html#network-object-directory"&gt;интернет-документации&lt;/a&gt;.</translation>
     </message>
     <message>
         <source>New location</source>
@@ -858,8 +867,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>РОДИТЕЛЬ</translation>
     </message>
     <message>
-        <source>Adds an object where %1 can be one of &quot;%2&quot; or &quot;%3&quot;. %4 can be specified by name or UUID.</source>
-        <translation>Добавляет объект, где %1 может быть одной из записей, &quot;%2&quot; или &quot;%3&quot;. %4 можно указать по названию или UUID.</translation>
+        <source>Adds an object where %1 can be one of "%2" or "%3". %4 can be specified by name or UUID.</source>
+        <translation>Добавляет объект, где %1 может быть одной из записей, "%2" или "%3". %4 можно указать по названию или UUID.</translation>
     </message>
     <message>
         <source>Add a room</source>
@@ -890,8 +899,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Указанная команда не существует, или для неё недоступна справка.</translation>
     </message>
     <message>
-        <source>Invalid type specified. Valid values are &quot;%1&quot; or &quot;%2&quot;.</source>
-        <translation>Указан некорректный тип. Корректными являются значения &quot;%1&quot; и &quot;%2&quot;.</translation>
+        <source>Invalid type specified. Valid values are "%1" or "%2".</source>
+        <translation>Указан некорректный тип. Корректными являются значения "%1" и "%2".</translation>
     </message>
     <message>
         <source>Object UUID</source>
@@ -922,40 +931,40 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Указанного объекта не найдено.</translation>
     </message>
     <message>
-        <source>File &quot;%1&quot; does not exist!</source>
-        <translation>Файла &quot;%1&quot; не существует!</translation>
+        <source>File "%1" does not exist!</source>
+        <translation>Файла "%1" не существует!</translation>
     </message>
     <message>
-        <source>Can&apos;t open file &quot;%1&quot; for reading!</source>
-        <translation>Не удалось открыть файл &quot;%1&quot; для чтения!</translation>
+        <source>Can't open file "%1" for reading!</source>
+        <translation>Не удалось открыть файл "%1" для чтения!</translation>
     </message>
     <message>
-        <source>Unknown argument &quot;%1&quot;.</source>
-        <translation>Неизвестный аргумент &quot;%1&quot;.</translation>
+        <source>Unknown argument "%1".</source>
+        <translation>Неизвестный аргумент "%1".</translation>
     </message>
     <message>
         <source>No format string or regular expression specified!</source>
         <translation>Нет строки форматирования или не указано регулярное выражение!</translation>
     </message>
     <message>
-        <source>Can&apos;t open file &quot;%1&quot; for writing!</source>
-        <translation>Не удалось открыть файл &quot;%1&quot; для записи!</translation>
+        <source>Can't open file "%1" for writing!</source>
+        <translation>Не удалось открыть файл "%1" для записи!</translation>
     </message>
     <message>
         <source>No format string specified!</source>
         <translation>Не указано строки формата!</translation>
     </message>
     <message>
-        <source>Location &quot;%1&quot;</source>
-        <translation>Место &quot;%1&quot;</translation>
+        <source>Location "%1"</source>
+        <translation>Место "%1"</translation>
     </message>
     <message>
-        <source>Computer &quot;%1&quot; (host address: &quot;%2&quot; MAC address: &quot;%3&quot;)</source>
-        <translation>Компьютер &quot;%1&quot; (адрес хоста: &quot;%2&quot; MAC-адрес: &quot;%3&quot;)</translation>
+        <source>Computer "%1" (host address: "%2" MAC address: "%3")</source>
+        <translation>Компьютер "%1" (адрес хоста: "%2" MAC-адрес: "%3")</translation>
     </message>
     <message>
-        <source>Unclassified object &quot;%1&quot; with ID &quot;%2&quot;</source>
-        <translation>Неклассифицированный объект &quot;%1&quot; с идентификатором &quot;%2&quot;</translation>
+        <source>Unclassified object "%1" with ID "%2"</source>
+        <translation>Неклассифицированный объект "%1" с идентификатором "%2"</translation>
     </message>
     <message>
         <source>None</source>
@@ -994,16 +1003,16 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Корень</translation>
     </message>
     <message>
-        <source>&quot;Room 01&quot;</source>
-        <translation>&quot;Класс 01&quot;</translation>
+        <source>"Room 01"</source>
+        <translation>"Класс 01"</translation>
     </message>
     <message>
-        <source>&quot;Computer 01&quot;</source>
-        <translation>&quot;Компьютер 01&quot;</translation>
+        <source>"Computer 01"</source>
+        <translation>"Компьютер 01"</translation>
     </message>
     <message>
-        <source>Location &quot;%1&quot; not found.</source>
-        <translation>Местоположение &quot;%1&quot; не найдено.</translation>
+        <source>Location "%1" not found.</source>
+        <translation>Местоположение "%1" не найдено.</translation>
     </message>
 </context>
 <context>
@@ -1098,24 +1107,24 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Ошибка аутенфикации</translation>
     </message>
     <message>
-        <source>User &quot;%1&quot; at host &quot;%2&quot; attempted to access this computer but could not authenticate successfully.</source>
-        <translation>Пользователь &quot;%1&quot; с узла &quot;%2&quot; пытался получить доступ к этому компьютеру, но не смог пройти аутентификацию.</translation>
+        <source>User "%1" at host "%2" attempted to access this computer but could not authenticate successfully.</source>
+        <translation>Пользователь "%1" с узла "%2" пытался получить доступ к этому компьютеру, но не смог пройти аутентификацию.</translation>
     </message>
     <message>
         <source>Remote access</source>
         <translation>Удалённый доступ</translation>
     </message>
     <message>
-        <source>User &quot;%1&quot; at host &quot;%2&quot; is now accessing this computer.</source>
-        <translation>Пользователь &quot;%1&quot; с узла &quot;%2&quot; установил соединение с данным компьютером.</translation>
+        <source>User "%1" at host "%2" is now accessing this computer.</source>
+        <translation>Пользователь "%1" с узла "%2" установил соединение с данным компьютером.</translation>
     </message>
     <message>
         <source>Access control error</source>
         <translation>Ошибка управления доступом</translation>
     </message>
     <message>
-        <source>User &quot;%1&quot; at host &quot;%2&quot; attempted to access this computer but has been blocked due to access control settings.</source>
-        <translation>Пользователь &quot;%1&quot; с узла &quot;%2&quot; пытался получить доступ к этому компьютеру, но был заблокирован настройками управления доступом.</translation>
+        <source>User "%1" at host "%2" attempted to access this computer but has been blocked due to access control settings.</source>
+        <translation>Пользователь "%1" с узла "%2" пытался получить доступ к этому компьютеру, но был заблокирован настройками управления доступом.</translation>
     </message>
     <message>
         <source>Veyon Service %1 at %2:%3</source>
@@ -1161,12 +1170,23 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Не удалось определить место</translation>
     </message>
     <message>
-        <source>The location of this computer could not be determined. This indicates a problem with the system configuration. No locations and computers will be displayed in the &quot;Locations &amp; computers&quot; panel.</source>
+        <source>The location of this computer could not be determined. This indicates a problem with the system configuration. No locations and computers will be displayed in the "Locations &amp; computers" panel.</source>
         <translation>Не удалось определить расположение этого компьютера. Это означает, что в настройках системы есть проблемы. В панели «Места и компьютеры» не будут отображаться ни расположения, ни компьютеры.</translation>
     </message>
     <message>
         <source>Unknown location</source>
         <translation>Неизвестное место</translation>
+    </message>
+</context>
+<context>
+    <name>ComputerMonitoringWidget</name>
+    <message>
+        <source>Selected computers: %1</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>All computers (%1)</source>
+        <translation type="unfinished" />
     </message>
 </context>
 <context>
@@ -1391,7 +1411,7 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>В этом режиме изображение с вашего экрана будет показано в окне на всех компьютерах. Пользователи, если захотят, смогут переключаться на другие окна.</translation>
     </message>
     <message>
-        <source>Share selected user&apos;s screen in fullscreen mode</source>
+        <source>Share selected user's screen in fullscreen mode</source>
         <translation>Демонстрировать экран выбранного пользователя в полноэкранном режиме</translation>
     </message>
     <message>
@@ -1399,12 +1419,24 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>В этом режиме экран выбранного пользователя отображается в полноэкранном режиме на всех компьютерах, в то время как устройства ввода пользователей заблокированы.</translation>
     </message>
     <message>
-        <source>Share selected user&apos;s screen in a window</source>
+        <source>Share selected user's screen in a window</source>
         <translation>Демонстрировать экран выбранного пользователя в оконном режиме</translation>
     </message>
     <message>
         <source>In this mode the screen of the selected user being displayed in a window on all computers. The users are able to switch to other windows as needed.</source>
         <translation>В этом режиме экран выбранного пользователя отображается в окне на всех компьютерах. При необходимости пользователи могут переключаться на другие окна.</translation>
+    </message>
+    <message>
+        <source>Demo Stopped</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Screen broadcasting stopped (the shared window was closed or capture was interrupted).%1</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Could not listen on demo server port %1. Another application may be using it.</source>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Please select a user screen to share.</source>
@@ -1417,6 +1449,18 @@ Make sure that the names of the keys belonging to each other are identical on al
     <message>
         <source>All screens</source>
         <translation>Все экраны</translation>
+    </message>
+    <message>
+        <source>Screen Recording Permission Required</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>To broadcast your Mac screen, window, or presentation to students, grant &lt;b&gt;Veyon Master&lt;/b&gt; permission under &lt;b&gt;Screen &amp;amp; System Audio Recording&lt;/b&gt; in macOS System Settings.&lt;br&gt;&lt;br&gt;1. Click &lt;b&gt;Open System Settings&lt;/b&gt; below.&lt;br&gt;2. Enable the toggle next to &lt;b&gt;Veyon Master&lt;/b&gt; (if already enabled after an update, select it, click &lt;b&gt;−&lt;/b&gt; to remove the old entry, and re-add &lt;b&gt;/Applications/Veyon Master.app&lt;/b&gt; with &lt;b&gt;+&lt;/b&gt;).&lt;br&gt;3. Restart &lt;b&gt;Veyon Master&lt;/b&gt; and start the demo again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Open System Settings</source>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Give a demonstration by screen broadcasting</source>
@@ -1516,16 +1560,16 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Нажмите эту кнопку для открытия веб-сайта на всех компьютерах.</translation>
     </message>
     <message>
-        <source>Start application &quot;%1&quot;</source>
-        <translation>Запустить приложение &quot;%1&quot;</translation>
+        <source>Start application "%1"</source>
+        <translation>Запустить приложение "%1"</translation>
     </message>
     <message>
         <source>Custom application</source>
         <translation>Другое приложение</translation>
     </message>
     <message>
-        <source>Open website &quot;%1&quot;</source>
-        <translation>Открыть сайт &quot;%1&quot;</translation>
+        <source>Open website "%1"</source>
+        <translation>Открыть сайт "%1"</translation>
     </message>
     <message>
         <source>Custom website</source>
@@ -1649,7 +1693,7 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
     <message>
         <source>Starts the specified feature on the specified host by connecting to the Veyon Server running remotely. The feature can be specified by name or UID. Use the ``show`` command to see all available features. Depending on the feature, additional arguments (such as the text message to display) encoded as a single JSON string have to be specified. Please refer to the developer documentation for more information</source>
-        <translation>Запускает указанную функцию на указанном хосте путём соединения с запущенным удалённо сервером Veyon. Функцию можно указать по имени или UID. Воспользуйтесь командой &quot;show&quot; для просмотра списка всех доступных функций. В зависимости от функции, могут указываться дополнительные аргументы (например, текстовое сообщение для показа), которые должны быть закодированы в одну строку JSON. Чтобы узнать больше, обратитесь к документации для разработчиков.</translation>
+        <translation>Запускает указанную функцию на указанном хосте путём соединения с запущенным удалённо сервером Veyon. Функцию можно указать по имени или UID. Воспользуйтесь командой "show" для просмотра списка всех доступных функций. В зависимости от функции, могут указываться дополнительные аргументы (например, текстовое сообщение для показа), которые должны быть закодированы в одну строку JSON. Чтобы узнать больше, обратитесь к документации для разработчиков.</translation>
     </message>
     <message>
         <source>Lock the screen</source>
@@ -1669,7 +1713,7 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
     <message>
         <source>Stops the specified feature on the specified host by connecting to the Veyon Server running remotely. The feature can be specified by name or UID. Use the ``show`` command to see all available features.</source>
-        <translation>Останавливает указанную функцию на указанном хосте путём соединения с запущенным удалённо сервером Veyon. Функцию можно указать по имени или UID. Воспользуйтесь командой &quot;show&quot; для просмотра списка всех доступных функций.</translation>
+        <translation>Останавливает указанную функцию на указанном хосте путём соединения с запущенным удалённо сервером Veyon. Функцию можно указать по имени или UID. Воспользуйтесь командой "show" для просмотра списка всех доступных функций.</translation>
     </message>
     <message>
         <source>Unlock the screen</source>
@@ -1740,47 +1784,47 @@ Make sure that the names of the keys belonging to each other are identical on al
     <name>FileCollectController</name>
     <message>
         <source>The collection was cancelled.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The file transfer was interrupted.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The announced file size is invalid.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The file name is not supported on this computer.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The output directory could not be created.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The output path is outside of the collection directory.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The output file could not be opened for writing. It may be a link or belong to another user.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The file is larger than announced.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The output file could not be written.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The file was skipped on the computer because it is still open in an application.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The file transfer was not started.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
 </context>
 <context>
@@ -1812,6 +1856,10 @@ Make sure that the names of the keys belonging to each other are identical on al
     <message>
         <source>Relative (Documents/) or absolute (/tmp/ or C:\TMP) or empty for configured directory</source>
         <translation>Относительный (Documents/) или абсолютный путь (/tmp/ или C:\TMP), либо пустое значение для использования настроенного каталога</translation>
+    </message>
+    <message>
+        <source>Browse folder or files on remote computer</source>
+        <translation>Выбрать папку или файлы на удалённом компьютере</translation>
     </message>
     <message>
         <source>Source directory on remote computers</source>
@@ -1862,20 +1910,20 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Не удалось создать выходной каталог</translation>
     </message>
     <message>
-        <source>The output directory &quot;%1&quot; does not exist and could not be created. Please check the configuration and the file permissions for the configured destination directory.</source>
-        <translation>Выходной каталог &quot;%1&quot; не существует и не может быть создан. Проверьте конфигурацию и права доступа к файлам для указанного целевого каталога.</translation>
+        <source>The output directory "%1" does not exist and could not be created. Please check the configuration and the file permissions for the configured destination directory.</source>
+        <translation>Выходной каталог "%1" не существует и не может быть создан. Проверьте конфигурацию и права доступа к файлам для указанного целевого каталога.</translation>
     </message>
     <message>
         <source>&lt;b&gt;Warning:&lt;/b&gt; The collection was cancelled. Files that were not collected are marked in the list above.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>&lt;b&gt;Warning:&lt;/b&gt; 1 file could not be collected. It is marked in the list above, the reason is shown as tooltip.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>&lt;b&gt;Warning:&lt;/b&gt; %1 files could not be collected. They are marked in the list above, the reason is shown as tooltip.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
 </context>
 <context>
@@ -1894,15 +1942,238 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
     <message>
         <source>1 file could not be collected.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>%1 files could not be collected.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>%1 (%2 not collected)</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
+    </message>
+</context>
+<context>
+    <name>FileManagerWindow</name>
+    <message>
+        <source>Remote operation failed.</source>
+        <translation>Ошибка удалённой операции.</translation>
+    </message>
+    <message>
+        <source>Remote: %1</source>
+        <translation>Удалённый Mac: %1</translation>
+    </message>
+    <message>
+        <source>Loading remote folder...</source>
+        <translation>Загрузка удалённой папки...</translation>
+    </message>
+    <message>
+        <source>Upload finished.</source>
+        <translation>Отправка завершена.</translation>
+    </message>
+    <message>
+        <source>Download finished.</source>
+        <translation>Скачивание завершено.</translation>
+    </message>
+    <message>
+        <source>No connected remote computers available.</source>
+        <translation>Нет доступных подключённых компьютеров.</translation>
+    </message>
+    <message>
+        <source>File manager</source>
+        <translation>Файловый менеджер</translation>
+    </message>
+    <message>
+        <source>Computer:</source>
+        <translation>Компьютер:</translation>
+    </message>
+    <message>
+        <source>Upload to all %1 selected computers</source>
+        <translation>Отправлять на все %1 выбранных компьютеров</translation>
+    </message>
+    <message>
+        <source>When enabled, files dropped or uploaded are sent to all selected computers using a Home-relative path.</source>
+        <translation>Если включено, перетаскиваемые и отправляемые файлы рассылаются на все выбранные компьютеры по пути относительно домашней папки.</translation>
+    </message>
+    <message>
+        <source>Upload →</source>
+        <translation>Отправить →</translation>
+    </message>
+    <message>
+        <source>Upload selected local files or folders to the current remote folder</source>
+        <translation>Отправить выбранные локальные файлы или папки в текущую удалённую папку</translation>
+    </message>
+    <message>
+        <source>← Download</source>
+        <translation>← Скачать</translation>
+    </message>
+    <message>
+        <source>Download selected remote files to the current local folder</source>
+        <translation>Скачать выбранные удалённые файлы в текущую локальную папку</translation>
+    </message>
+    <message>
+        <source>New folder</source>
+        <translation>Новая папка</translation>
+    </message>
+    <message>
+        <source>Refresh remote folder</source>
+        <translation>Обновить удалённую папку</translation>
+    </message>
+    <message>
+        <source>Hidden</source>
+        <translation>Скрытые</translation>
+    </message>
+    <message>
+        <source>Local pane</source>
+        <translation>Локальная панель</translation>
+    </message>
+    <message>
+        <source>Show or hide the local Mac pane (you can always drag &amp; drop directly from Finder)</source>
+        <translation>Показать или скрыть локальную панель (файлы всегда можно перетаскивать прямо из Finder)</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>Этот компьютер</translation>
+    </message>
+    <message>
+        <source>Parent folder</source>
+        <translation>На уровень вверх</translation>
+    </message>
+    <message>
+        <source>Remote computer</source>
+        <translation>Удалённый компьютер</translation>
+    </message>
+    <message>
+        <source>Filter remote files...</source>
+        <translation>Фильтр файлов...</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Готово</translation>
+    </message>
+    <message>
+        <source>File manager — %1</source>
+        <translation>Файловый менеджер — %1</translation>
+    </message>
+    <message>
+        <source>Home</source>
+        <translation>Домашняя папка</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Рабочий стол</translation>
+    </message>
+    <message>
+        <source>Documents</source>
+        <translation>Документы</translation>
+    </message>
+    <message>
+        <source>Downloads</source>
+        <translation>Загрузки</translation>
+    </message>
+    <message>
+        <source>Applications</source>
+        <translation>Программы</translation>
+    </message>
+    <message>
+        <source>Root (/)</source>
+        <translation>Корень (/)</translation>
+    </message>
+    <message>
+        <source>Program Files</source>
+        <translation>Program Files</translation>
+    </message>
+    <message>
+        <source>Program Files (x86)</source>
+        <translation>Program Files (x86)</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Этот компьютер</translation>
+    </message>
+    <message>
+        <source>Another file transfer is already in progress.</source>
+        <translation>Другая передача файлов уже выполняется.</translation>
+    </message>
+    <message>
+        <source>Uploading to %1...</source>
+        <translation>Отправка в %1...</translation>
+    </message>
+    <message>
+        <source>Downloading to %1...</source>
+        <translation>Скачивание в %1...</translation>
+    </message>
+    <message>
+        <source>Enter a name for the new folder in "%1":</source>
+        <translation>Введите имя новой папки в «%1»:</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Переименовать</translation>
+    </message>
+    <message>
+        <source>New name for "%1":</source>
+        <translation>Новое имя для «%1»:</translation>
+    </message>
+    <message>
+        <source>Move "%1" to Trash on the remote computer?</source>
+        <translation>Переместить «%1» в Корзину на удалённом компьютере?</translation>
+    </message>
+    <message>
+        <source>Move %1 selected items to Trash on the remote computer?</source>
+        <translation>Переместить выбранные объекты (%1) в Корзину на удалённом компьютере?</translation>
+    </message>
+    <message>
+        <source>Move to Trash</source>
+        <translation>Переместить в Корзину</translation>
+    </message>
+    <message>
+        <source>Copied path: %1</source>
+        <translation>Путь скопирован: %1</translation>
+    </message>
+    <message>
+        <source>Download to local folder</source>
+        <translation>Скачать в локальную папку</translation>
+    </message>
+    <message>
+        <source>Open on remote computer</source>
+        <translation>Открыть на удалённом компьютере</translation>
+    </message>
+    <message>
+        <source>Show in Explorer on remote computer</source>
+        <translation>Показать в Проводнике на удалённом компьютере</translation>
+    </message>
+    <message>
+        <source>Show in Finder on remote computer</source>
+        <translation>Показать в Finder на удалённом компьютере</translation>
+    </message>
+    <message>
+        <source>Rename...</source>
+        <translation>Переименовать...</translation>
+    </message>
+    <message>
+        <source>New folder...</source>
+        <translation>Новая папка...</translation>
+    </message>
+    <message>
+        <source>Copy path</source>
+        <translation>Скопировать путь</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Upload to remote folder</source>
+        <translation>Отправить в удалённую папку</translation>
+    </message>
+    <message>
+        <source>Show in Finder</source>
+        <translation>Показать в Finder</translation>
     </message>
 </context>
 <context>
@@ -1917,7 +2188,7 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
     <message>
         <source>Allow master to choose the destination directory</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Settings for collecting files</source>
@@ -2070,6 +2341,10 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Относительный (Desktop/) или абсолютный путь (/tmp/ или C:\TMP), либо пустое значение для использования настроенного каталога</translation>
     </message>
     <message>
+        <source>Browse folder on remote computer</source>
+        <translation>Выбрать папку на удалённом компьютере</translation>
+    </message>
+    <message>
         <source>Overwrite existing files</source>
         <translation>Перезаписать существующие файлы</translation>
     </message>
@@ -2117,6 +2392,14 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Нажмите эту кнопку, чтобы собрать файлы со всех компьютеров на свой компьютер.</translation>
     </message>
     <message>
+        <source>File manager</source>
+        <translation>Файловый менеджер</translation>
+    </message>
+    <message>
+        <source>Click this button to browse and manage files on remote computers.</source>
+        <translation>Нажмите эту кнопку для просмотра и управления файлами на удалённых компьютерах.</translation>
+    </message>
+    <message>
         <source>Select one or more files to transfer</source>
         <translation>Выберите один или несколько файлов для передачи</translation>
     </message>
@@ -2146,15 +2429,15 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
     <message>
         <source>Could not receive the file because the destination directory is invalid.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Could not receive the file because the destination directory could not be created.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Could not receive the file because its name is invalid.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Could not receive file %1 as it already exists.</source>
@@ -2810,8 +3093,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Группа не найдена</translation>
     </message>
     <message>
-        <source>Could not find a group with the name &quot;%1&quot;. Please check the group name or the group tree parameter.</source>
-        <translation>Не удалось найти группу с именем &quot;%1&quot;. Пожалуйста, проверьте, правильно ли указано имя группы или параметр дерева групп.</translation>
+        <source>Could not find a group with the name "%1". Please check the group name or the group tree parameter.</source>
+        <translation>Не удалось найти группу с именем "%1". Пожалуйста, проверьте, правильно ли указано имя группы или параметр дерева групп.</translation>
     </message>
     <message>
         <source>Enter computer display name</source>
@@ -2906,8 +3189,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Пользователь не найден</translation>
     </message>
     <message>
-        <source>Could not find a user with the name &quot;%1&quot;. Please check the username or the user tree parameter.</source>
-        <translation>Не удалось найти пользователя с именем &quot;%1&quot;. Пожалуйста, проверьте, правильно ли указано имя пользователя или параметр дерева пользователей.</translation>
+        <source>Could not find a user with the name "%1". Please check the username or the user tree parameter.</source>
+        <translation>Не удалось найти пользователя с именем "%1". Пожалуйста, проверьте, правильно ли указано имя пользователя или параметр дерева пользователей.</translation>
     </message>
     <message>
         <source>Enter hostname</source>
@@ -2926,8 +3209,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Компьютер не найден</translation>
     </message>
     <message>
-        <source>Could not find a computer with the hostname &quot;%1&quot;. Please check the hostname or the computer tree parameter.</source>
-        <translation>Не удалось найти компьютер с именем хоста &quot;%1&quot;. Пожалуйста, проверьте, правильно ли указано имя хоста или параметр дерева компьютеров.</translation>
+        <source>Could not find a computer with the hostname "%1". Please check the hostname or the computer tree parameter.</source>
+        <translation>Не удалось найти компьютер с именем хоста "%1". Пожалуйста, проверьте, правильно ли указано имя хоста или параметр дерева компьютеров.</translation>
     </message>
     <message>
         <source>Enter computer IP address</source>
@@ -2994,10 +3277,10 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Ошибка тестирования LDAP %1</translation>
     </message>
     <message>
-        <source>Could not query any entries in configured %1. Please check the parameter &quot;%2&quot;.
+        <source>Could not query any entries in configured %1. Please check the parameter "%2".
 
 %3</source>
-        <translation>Не удалось опросить ни одну из записей в настроенной %1. Пожалуйста, проверьте, правильно ли указан параметр &quot;%2&quot;.
+        <translation>Не удалось опросить ни одну из записей в настроенной %1. Пожалуйста, проверьте, правильно ли указан параметр "%2".
 
 %3</translation>
     </message>
@@ -3077,8 +3360,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Показать помощь по команде</translation>
     </message>
     <message>
-        <source>Please specify a valid LDAP url following the schema &quot;ldap[s]://[user[:password]@]hostname[:port]&quot;</source>
-        <translation>Пожалуйста, укажите корректный адрес LDAP в следующем формате: &quot;ldap[s]://[пользователь[:пароль]@]название_узла[:порт]&quot;</translation>
+        <source>Please specify a valid LDAP url following the schema "ldap[s]://[user[:password]@]hostname[:port]"</source>
+        <translation>Пожалуйста, укажите корректный адрес LDAP в следующем формате: "ldap[s]://[пользователь[:пароль]@]название_узла[:порт]"</translation>
     </message>
     <message>
         <source>No naming context attribute name given - falling back to configured value.</source>
@@ -3171,6 +3454,13 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
 </context>
 <context>
+    <name>MacOsPlatformPlugin</name>
+    <message>
+        <source>Plugin implementing abstract functions for the macOS platform</source>
+        <translation type="unfinished" />
+    </message>
+</context>
+<context>
     <name>MainToolBar</name>
     <message>
         <source>Configuration</source>
@@ -3237,7 +3527,7 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
     <message>
         <source>Ctrl+Shift+S</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>L&amp;oad settings from file</source>
@@ -3317,7 +3607,11 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
     <message>
         <source>Apply configuration (%1)</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Quick Start Guide...</source>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Load settings from file</source>
@@ -3329,19 +3623,19 @@ Make sure that the names of the keys belonging to each other are identical on al
     </message>
     <message>
         <source>Could not open the file %1 for reading: %2</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>The file %1 does not contain valid settings.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Could not open the file %1 for writing: %2</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Could not write the settings to the file %1.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Do you really want to reset the local configuration and revert all settings to their defaults?</source>
@@ -3376,7 +3670,7 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Невозможно выполнить аутентификацию</translation>
     </message>
     <message>
-        <source>No authentication key files were found or your current ones are outdated. Please create new key files using Veyon Configurator. Alternatively set up logon authentication using Veyon Configurator. Otherwise you won&apos;t be able to access computers using Veyon.</source>
+        <source>No authentication key files were found or your current ones are outdated. Please create new key files using Veyon Configurator. Alternatively set up logon authentication using Veyon Configurator. Otherwise you won't be able to access computers using Veyon.</source>
         <translation>Не найдены файлы ключей аутентификации или они устарели. Пожалуйста, создайте новые файлы, используя конфигуратор Veyon. Как альтернатива установите аутентификацию входа, используя конфигуратор Veyon. Иначе Вы не сможете получить доступ к компьютерам с помощью Veyon.</translation>
     </message>
     <message>
@@ -3384,7 +3678,7 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Доступ запрещён</translation>
     </message>
     <message>
-        <source>According to the local configuration you&apos;re not allowed to access computers in the network. Please log in with a different account or let your system administrator check the local configuration.</source>
+        <source>According to the local configuration you're not allowed to access computers in the network. Please log in with a different account or let your system administrator check the local configuration.</source>
         <translation>Согласно локальным настройкам вам запрещён доступ к компьютерам в сети. Пожалуйста, войдите с другой учётной записью или попросите администратора вашей системы изменить локальные настройки соответствующим образом.</translation>
     </message>
     <message>
@@ -3392,8 +3686,8 @@ Make sure that the names of the keys belonging to each other are identical on al
         <translation>Функция активна</translation>
     </message>
     <message>
-        <source>The feature &quot;%1&quot; is still active. Please stop it before closing Veyon.</source>
-        <translation>Функция &quot;%1&quot; всё ещё активна. Пожалуйста, остановите её перед закрытием Veyon.</translation>
+        <source>The feature "%1" is still active. Please stop it before closing Veyon.</source>
+        <translation>Функция "%1" всё ещё активна. Пожалуйста, остановите её перед закрытием Veyon.</translation>
     </message>
     <message>
         <source>Use custom computer arrangement.
@@ -3759,11 +4053,11 @@ Press and hold to load arrangement from a file or save current arrangement to a 
     </message>
     <message>
         <source>Identify users</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Click this button to ask the users in guest sessions on the selected computers to enter their names again.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Identification request</source>
@@ -3854,7 +4148,7 @@ Press and hold to load arrangement from a file or save current arrangement to a 
         <translation>Сохранять разрешение на демонстрацию экрана после перезапуска</translation>
     </message>
     <message>
-        <source>The approval token is stored in the user&apos;s state directory. Any program running as the same user can read it and share the screen without asking.</source>
+        <source>The approval token is stored in the user's state directory. Any program running as the same user can read it and share the screen without asking.</source>
         <translation>Токен разрешения сохраняется в каталоге состояния пользователя. Любая программа, запущенная от имени того же пользователя, может прочитать этот токен и получить доступ к демонстрации экрана без запроса разрешения.</translation>
     </message>
 </context>
@@ -4075,6 +4369,14 @@ Please save your work and close all programs.</source>
 <context>
     <name>RemoteAccessWidgetToolBar</name>
     <message>
+        <source>Pin</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Auto-hide</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>View only</source>
         <translation>Только трансляция</translation>
     </message>
@@ -4139,6 +4441,10 @@ Please save your work and close all programs.</source>
         <translation>Alt+Ctrl+F1</translation>
     </message>
     <message>
+        <source>Actions</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <source>Connected.</source>
         <translation>Подключён.</translation>
     </message>
@@ -4149,6 +4455,234 @@ Please save your work and close all programs.</source>
     <message>
         <source>All screens</source>
         <translation>Все экраны</translation>
+    </message>
+    <message>
+        <source>Stop demo</source>
+        <translation type="unfinished">Оставить демонстрацию</translation>
+    </message>
+</context>
+<context>
+    <name>RemoteFileBrowserDialog</name>
+    <message>
+        <source>Could not create folder.</source>
+        <translation>Не удалось создать папку.</translation>
+    </message>
+    <message>
+        <source>Loading...</source>
+        <translation>Загрузка...</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Готово</translation>
+    </message>
+    <message>
+        <source>No connected remote computers available.</source>
+        <translation>Нет доступных подключённых компьютеров.</translation>
+    </message>
+    <message>
+        <source>Browse remote folder</source>
+        <translation>Выбор удалённой папки</translation>
+    </message>
+    <message>
+        <source>Browse remote files or folder</source>
+        <translation>Выбор удалённых файлов или папки</translation>
+    </message>
+    <message>
+        <source>Select remote application</source>
+        <translation>Выбор приложения на удалённом компьютере</translation>
+    </message>
+    <message>
+        <source>Browse computer:</source>
+        <translation>Обзор компьютера:</translation>
+    </message>
+    <message>
+        <source>Parent folder</source>
+        <translation>На уровень вверх</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>New folder</source>
+        <translation>Новая папка</translation>
+    </message>
+    <message>
+        <source>Create a new folder on the remote computer</source>
+        <translation>Создать новую папку на удалённом компьютере</translation>
+    </message>
+    <message>
+        <source>Hidden</source>
+        <translation>Скрытые</translation>
+    </message>
+    <message>
+        <source>Filter by name...</source>
+        <translation>Фильтр по имени...</translation>
+    </message>
+    <message>
+        <source>Use path relative to user's Home folder (recommended for multiple computers)</source>
+        <translation>Использовать путь относительно домашней папки (рекомендуется для нескольких компьютеров)</translation>
+    </message>
+    <message>
+        <source>Connecting...</source>
+        <translation>Подключение...</translation>
+    </message>
+    <message>
+        <source>Select Folder</source>
+        <translation>Выбрать папку</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>Выбрать</translation>
+    </message>
+    <message>
+        <source>Select Application</source>
+        <translation>Выбрать приложение</translation>
+    </message>
+    <message>
+        <source>Home</source>
+        <translation>Домашняя папка</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Рабочий стол</translation>
+    </message>
+    <message>
+        <source>Documents</source>
+        <translation>Документы</translation>
+    </message>
+    <message>
+        <source>Downloads</source>
+        <translation>Загрузки</translation>
+    </message>
+    <message>
+        <source>Applications</source>
+        <translation>Программы</translation>
+    </message>
+    <message>
+        <source>Program Files</source>
+        <translation>Program Files</translation>
+    </message>
+    <message>
+        <source>Program Files (x86)</source>
+        <translation>Program Files (x86)</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Этот компьютер</translation>
+    </message>
+    <message>
+        <source>Root (/)</source>
+        <translation>Корень (/)</translation>
+    </message>
+    <message>
+        <source>Enter a name for the new folder in "%1":</source>
+        <translation>Введите имя новой папки в «%1»:</translation>
+    </message>
+</context>
+<context>
+    <name>RemoteFileSystemClient</name>
+    <message>
+        <source>This PC</source>
+        <translation>Этот компьютер</translation>
+    </message>
+    <message>
+        <source>No remote computer selected.</source>
+        <translation>Удалённый компьютер не выбран.</translation>
+    </message>
+    <message>
+        <source>Request timed out. The remote computer may be offline or running an older Veyon version.</source>
+        <translation>Истекло время ожидания ответа. Удалённый компьютер может быть не в сети или использовать старую версию Veyon.</translation>
+    </message>
+</context>
+<context>
+    <name>RemoteFileSystemModel</name>
+    <message>
+        <source>App</source>
+        <translation>Программа</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Имя</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Размер</translation>
+    </message>
+    <message>
+        <source>Kind</source>
+        <translation>Тип</translation>
+    </message>
+    <message>
+        <source>Date Modified</source>
+        <translation>Изменён</translation>
+    </message>
+    <message>
+        <source>Application</source>
+        <translation>Приложение</translation>
+    </message>
+    <message>
+        <source>Folder</source>
+        <translation>Папка</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Файл</translation>
+    </message>
+    <message>
+        <source>%1 File</source>
+        <translation>Файл %1</translation>
+    </message>
+</context>
+<context>
+    <name>RemoteFileSystemWorker</name>
+    <message>
+        <source>Invalid path.</source>
+        <translation>Недопустимый путь.</translation>
+    </message>
+    <message>
+        <source>Directory does not exist: %1</source>
+        <translation>Папка не существует: %1</translation>
+    </message>
+    <message>
+        <source>Access denied to %1. On macOS, grant Full Disk Access or folder permissions to Veyon in System Settings → Privacy &amp; Security.</source>
+        <translation>Нет доступа к %1. На macOS выдайте Veyon «Доступ ко всему диску» или доступ к папкам в Системных настройках → Конфиденциальность и безопасность.</translation>
+    </message>
+    <message>
+        <source>Cannot open directory %1: %2</source>
+        <translation>Не удалось открыть папку %1: %2</translation>
+    </message>
+    <message>
+        <source>Invalid folder name.</source>
+        <translation>Недопустимое имя папки.</translation>
+    </message>
+    <message>
+        <source>A file or folder named "%1" already exists.</source>
+        <translation>Файл или папка с именем «%1» уже существует.</translation>
+    </message>
+    <message>
+        <source>Could not create folder "%1".</source>
+        <translation>Не удалось создать папку «%1».</translation>
+    </message>
+    <message>
+        <source>Source item does not exist.</source>
+        <translation>Исходный объект не существует.</translation>
+    </message>
+    <message>
+        <source>Target "%1" already exists.</source>
+        <translation>Объект «%1» уже существует.</translation>
+    </message>
+    <message>
+        <source>Could not rename or move "%1".</source>
+        <translation>Не удалось переименовать или переместить «%1».</translation>
+    </message>
+    <message>
+        <source>Could not move to Trash: %1</source>
+        <translation>Не удалось переместить в Корзину: %1</translation>
+    </message>
+    <message>
+        <source>Could not open "%1".</source>
+        <translation>Не удалось открыть «%1».</translation>
     </message>
 </context>
 <context>
@@ -4162,7 +4696,7 @@ Please save your work and close all programs.</source>
         <translation>Разблокировать</translation>
     </message>
     <message>
-        <source>To reclaim all user&apos;s full attention you can lock their computers using this button. In this mode all input devices are locked and the screens are blacked.</source>
+        <source>To reclaim all user's full attention you can lock their computers using this button. In this mode all input devices are locked and the screens are blacked.</source>
         <translation>Чтобы завладеть вниманием пользователей, вы можете заблокировать их компьютеры с помощью этой кнопки. В этом режиме все устройства ввода данных будут заблокированы, а экраны станут чёрными.</translation>
     </message>
     <message>
@@ -4174,7 +4708,7 @@ Please save your work and close all programs.</source>
         <translation>Разблокировать устройства ввода</translation>
     </message>
     <message>
-        <source>To reclaim all user&apos;s full attention you can lock their computers using this button. In this mode all input devices are locked while the desktop is still visible.</source>
+        <source>To reclaim all user's full attention you can lock their computers using this button. In this mode all input devices are locked while the desktop is still visible.</source>
         <translation>Вы можете использовать эту кнопку для привлечения полного внимания всех пользователей и блокировки их настольных компьютеров. В этом режиме блокируются все устройства ввода.</translation>
     </message>
     <message>
@@ -4189,7 +4723,7 @@ Please save your work and close all programs.</source>
         <translation>неизвестный</translation>
     </message>
     <message>
-        <source>Could not take a screenshot as directory %1 doesn&apos;t exist and couldn&apos;t be created.</source>
+        <source>Could not take a screenshot as directory %1 doesn't exist and couldn't be created.</source>
         <translation>Невозможно сделать снимок экрана, так как директория %1 не существует и не может быть создана.</translation>
     </message>
     <message>
@@ -4227,7 +4761,7 @@ Please save your work and close all programs.</source>
 <context>
     <name>ScreenshotManagementPanel</name>
     <message>
-        <source>All screenshots taken by you are listed here. You can take screenshots by clicking the &quot;Screenshot&quot; item in the context menu of a computer. The screenshots can be managed using the buttons below.</source>
+        <source>All screenshots taken by you are listed here. You can take screenshots by clicking the "Screenshot" item in the context menu of a computer. The screenshots can be managed using the buttons below.</source>
         <translation>Все сделанные вами снимки экрана перечислены здесь. Чтобы сделать снимок экрана компьютера, выберите пункт «Снимок экрана» в его контекстном меню. Управлять снимками экрана можно с помощью расположенных ниже кнопок.</translation>
     </message>
     <message>
@@ -4270,12 +4804,12 @@ Please save your work and close all programs.</source>
         <translation>Запрошенный метод аутентификации недоступен</translation>
     </message>
     <message>
-        <source>Access allowed by rule &quot;%1&quot;</source>
-        <translation>Доступ разрешен правилом &quot;%1&quot;</translation>
+        <source>Access allowed by rule "%1"</source>
+        <translation>Доступ разрешен правилом "%1"</translation>
     </message>
     <message>
-        <source>Access denied by rule &quot;%1&quot;</source>
-        <translation>Доступ запрещён правилом &quot;%1&quot;</translation>
+        <source>Access denied by rule "%1"</source>
+        <translation>Доступ запрещён правилом "%1"</translation>
     </message>
     <message>
         <source>No rule allowed access</source>
@@ -4540,8 +5074,8 @@ Example: [^-]*-(PC[0-9]*)</source>
         <translation>Запустить командный файл</translation>
     </message>
     <message>
-        <source>File &quot;%1&quot; does not exist!</source>
-        <translation>Файла &quot;%1&quot; не существует!</translation>
+        <source>File "%1" does not exist!</source>
+        <translation>Файла "%1" не существует!</translation>
     </message>
     <message>
         <source>Interactive shell and script execution for Veyon CLI</source>
@@ -4617,12 +5151,16 @@ Example: [^-]*-(PC[0-9]*)</source>
         <translation>Запустить приложение</translation>
     </message>
     <message>
-        <source>Name:</source>
-        <translation>Имя:</translation>
+        <source>e.g. /Applications/Safari.app or "C:\Program Files\VideoLAN\VLC\vlc.exe"</source>
+        <translation>например, /Applications/Safari.app или "C:\Program Files\VideoLAN\VLC\vlc.exe"</translation>
     </message>
     <message>
-        <source>e.g. &quot;C:\Program Files\VideoLAN\VLC\vlc.exe&quot;</source>
-        <translation>например, &quot;C:\Program Files\VideoLAN\VLC\vlc.exe&quot;</translation>
+        <source>Browse applications on remote computer...</source>
+        <translation>Выбрать приложение на удалённом компьютере...</translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation>Имя:</translation>
     </message>
     <message>
         <source>Remember and add to application menu</source>
@@ -4812,8 +5350,8 @@ Example: [^-]*-(PC[0-9]*)</source>
         <translation>Указаны недопустимые аргументы</translation>
     </message>
     <message>
-        <source>Not enough arguments given - use &quot;%1 help&quot; for more information</source>
-        <translation>Недостаточно аргументов - используйте &quot;%1 help&quot; для получения дополнительной информации</translation>
+        <source>Not enough arguments given - use "%1 help" for more information</source>
+        <translation>Недостаточно аргументов - используйте "%1 help" для получения дополнительной информации</translation>
     </message>
     <message>
         <source>No command given</source>
@@ -4973,7 +5511,7 @@ Example: [^-]*-(PC[0-9]*)</source>
     </message>
     <message>
         <source>Runs the WebAPI server in the foreground with the configured settings until the program is terminated.</source>
-        <translation type="unfinished"/>
+        <translation type="unfinished" />
     </message>
     <message>
         <source>Failed to start WebAPI server at port %1</source>
@@ -5108,36 +5646,36 @@ Example: [^-]*-(PC[0-9]*)</source>
 <context>
     <name>WindowsServiceControl</name>
     <message>
-        <source>The service &quot;%1&quot; is already installed.</source>
-        <translation>Служба &quot;%1&quot; уже установлена.</translation>
+        <source>The service "%1" is already installed.</source>
+        <translation>Служба "%1" уже установлена.</translation>
     </message>
     <message>
-        <source>The service &quot;%1&quot; could not be installed (error %2).</source>
-        <translation>Не удалось установить службу &quot;%1&quot; (ошибка %2).</translation>
+        <source>The service "%1" could not be installed (error %2).</source>
+        <translation>Не удалось установить службу "%1" (ошибка %2).</translation>
     </message>
     <message>
-        <source>Could not change the failure actions config for service &quot;%1&quot; (error %2).</source>
-        <translation>Не удалось изменить конфигурацию действий при отказе для службы &quot;%1&quot; (ошибка %2).</translation>
+        <source>Could not change the failure actions config for service "%1" (error %2).</source>
+        <translation>Не удалось изменить конфигурацию действий при отказе для службы "%1" (ошибка %2).</translation>
     </message>
     <message>
-        <source>The service &quot;%1&quot; has been installed successfully.</source>
-        <translation>Служба &quot;%1&quot; была успешно установлена.</translation>
+        <source>The service "%1" has been installed successfully.</source>
+        <translation>Служба "%1" была успешно установлена.</translation>
     </message>
     <message>
-        <source>The service &quot;%1&quot; could not be uninstalled (error %2).</source>
-        <translation>Не удалось деинсталлировать  службу &quot;%1&quot; (ошибка %2).</translation>
+        <source>The service "%1" could not be uninstalled (error %2).</source>
+        <translation>Не удалось деинсталлировать  службу "%1" (ошибка %2).</translation>
     </message>
     <message>
-        <source>The service &quot;%1&quot; has been uninstalled successfully.</source>
-        <translation>Служба &quot;%1&quot; была успешно деинсталлирована.</translation>
+        <source>The service "%1" has been uninstalled successfully.</source>
+        <translation>Служба "%1" была успешно деинсталлирована.</translation>
     </message>
     <message>
-        <source>The start type of service &quot;%1&quot; could not be changed (error %2).</source>
-        <translation>Не удалось изменить тип запуска службы &quot;%1&quot; (ошибка %2).</translation>
+        <source>The start type of service "%1" could not be changed (error %2).</source>
+        <translation>Не удалось изменить тип запуска службы "%1" (ошибка %2).</translation>
     </message>
     <message>
-        <source>Service &quot;%1&quot; could not be found.</source>
-        <translation>Не удалось найти службу &quot;%1&quot;.</translation>
+        <source>Service "%1" could not be found.</source>
+        <translation>Не удалось найти службу "%1".</translation>
     </message>
 </context>
 <context>

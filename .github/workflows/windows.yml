@@ -1,0 +1,112 @@
+name: Build Windows Student/Master Installer
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup MSYS2 MinGW64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-qt6-base
+            mingw-w64-x86_64-qt6-5compat
+            mingw-w64-x86_64-qt6-tools
+            mingw-w64-x86_64-qt6-httpserver
+            mingw-w64-x86_64-qt6-websockets
+            mingw-w64-x86_64-qca-qt6
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-libjpeg-turbo
+            mingw-w64-x86_64-libpng
+            mingw-w64-x86_64-lzo2
+            mingw-w64-x86_64-openldap
+            mingw-w64-x86_64-cyrus-sasl
+            mingw-w64-x86_64-nsis
+            zip
+
+      - name: Configure and build Veyon (win64)
+        run: |
+          set -e
+          cmake -B build-win64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DWITH_BUNDLED_LIBVNC=ON \
+            -DWITH_LTO=OFF \
+            -DWITH_WEBAPI=OFF
+          cmake --build build-win64 -j$(nproc)
+
+      - name: Stage Windows binaries and build NSIS installer
+        run: |
+          set -e
+          STAGE="dist/windows/veyon-win64"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/plugins" "$STAGE/translations" "$STAGE/crypto" "$STAGE/interception"
+
+          cp build-win64/core/veyon-core.dll "$STAGE/"
+          find build-win64 -mindepth 2 -maxdepth 3 -name 'veyon-*.exe' -exec cp '{}' "$STAGE/" \;
+          find build-win64/plugins -name '*.dll' -exec cp '{}' "$STAGE/plugins/" \;
+          find "$STAGE/plugins" -maxdepth 1 -name 'lib*.dll' -exec mv '{}' "$STAGE/" \;
+          [ -f "$STAGE/plugins/vnchooks.dll" ] && mv "$STAGE/plugins/vnchooks.dll" "$STAGE/" || true
+          cp build-win64/translations/*.qm "$STAGE/translations/" 2>/dev/null || true
+          cp 3rdparty/interception/* "$STAGE/interception/" 2>/dev/null || true
+          cp 3rdparty/ddengine/ddengine64.dll "$STAGE/" 2>/dev/null || true
+          cp COPYING "$STAGE/LICENSE.TXT"
+          cp README.md "$STAGE/README.TXT"
+
+          # Deploy Qt6 runtime & MinGW dependencies
+          windeployqt6 --no-translations --no-opengl-sw --no-system-d3d-compiler \
+            "$STAGE/veyon-master.exe" \
+            "$STAGE/veyon-server.exe" \
+            "$STAGE/veyon-service.exe" \
+            "$STAGE/veyon-worker.exe" \
+            "$STAGE/veyon-configurator.exe" \
+            "$STAGE/veyon-cli.exe"
+
+          # Copy QCA OpenSSL plugin & extra MinGW DLLs
+          cp /mingw64/lib/qca-qt6/crypto/libqca-ossl.dll "$STAGE/crypto/" 2>/dev/null || true
+          for dll in libqca-qt6.dll libssl-3-x64.dll libcrypto-3-x64.dll libjpeg-8.dll libpng16-16.dll liblzo2-2.dll libldap.dll liblber.dll libsasl2-3.dll zlib1.dll libwinpthread-1.dll libstdc++-6.dll libgcc_s_seh-1.dll; do
+            [ -f "/mingw64/bin/$dll" ] && cp "/mingw64/bin/$dll" "$STAGE/" || true
+          done
+
+          # Package portable zip (can also drop veyon-core.dll + plugins/filetransfer.dll onto existing clients)
+          (cd dist/windows && zip -r "../Veyon-4.11.6-win64-portable.zip" veyon-win64)
+
+          # Build NSIS installer if veyon.nsi was generated
+          if [ -f build-win64/nsis/veyon.nsi ]; then
+            cp -r nsis "$STAGE/"
+            cp build-win64/nsis/veyon.nsi "$STAGE/"
+            makensis "$STAGE/veyon.nsi" && mv "$STAGE"/veyon-*setup.exe dist/ || true
+          fi
+
+          ls -lh dist/
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyon-win64
+          path: |
+            dist/Veyon-*-win64-portable.zip
+            dist/veyon-*setup.exe

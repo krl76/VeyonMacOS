@@ -18,30 +18,17 @@
      </property>
     </widget>
    </item>
-   <item row="2" column="0" colspan="2">
-    <spacer name="verticalSpacer">
-     <property name="orientation">
-      <enum>Qt::Vertical</enum>
-     </property>
-     <property name="sizeHint" stdset="0">
-      <size>
-       <width>20</width>
-       <height>10</height>
-      </size>
-     </property>
-    </spacer>
-   </item>
-   <item row="4" column="0">
-    <widget class="QLabel" name="label">
-     <property name="text">
-      <string>Name:</string>
-     </property>
-    </widget>
-   </item>
    <item row="1" column="0" colspan="2">
     <widget class="QTextEdit" name="appInputTextEdit">
      <property name="placeholderText">
-      <string>e.g. &quot;C:\Program Files\VideoLAN\VLC\vlc.exe&quot;</string>
+      <string>e.g. /Applications/Safari.app or &quot;C:\Program Files\VideoLAN\VLC\vlc.exe&quot;</string>
+     </property>
+    </widget>
+   </item>
+   <item row="2" column="0" colspan="2">
+    <widget class="QPushButton" name="browseRemoteAppButton">
+     <property name="text">
+      <string>Browse applications on remote computer...</string>
      </property>
     </widget>
    </item>
@@ -49,6 +36,13 @@
     <widget class="QCheckBox" name="rememberCheckBox">
      <property name="text">
       <string>Remember and add to application menu</string>
+     </property>
+    </widget>
+   </item>
+   <item row="4" column="0">
+    <widget class="QLabel" name="label">
+     <property name="text">
+      <string>Name:</string>
      </property>
     </widget>
    </item>

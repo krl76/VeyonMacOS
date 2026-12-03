@@ -63,12 +63,25 @@ public:
 	}
 
 	void setInterfaces(const ComputerControlInterfaceList& computerControlInterfaces);
+	ComputerControlInterfaceList interfaces() const
+	{
+		ComputerControlInterfaceList list;
+		for (auto it = m_collections.constBegin(); it != m_collections.constEnd(); ++it)
+		{
+			list.append(it.key());
+		}
+		return list;
+	}
 	void setCollectionName(const QString& collectionName);
 
 	void setCollectSourceDirectory(const QString& sourceDir);
 	void setFilePattern(const QString& pattern);
 	void setSubfolderHandling(SubfolderHandling subfolderHandling);
 	void setDestinationDirectory(const QString& destDir);
+	void setGroupingMode(CollectedFilesGroupingMode mode)
+	{
+		m_collectedFilesGroupingMode = mode;
+	}
 
 	QString collectSourceDirectory() const { return m_collectSourceDirectory; }
 	QString filePattern() const { return m_filePattern; }

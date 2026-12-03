@@ -267,7 +267,7 @@ void DesktopServicesFeaturePlugin::openMenu(const QString& objectName)
 void DesktopServicesFeaturePlugin::executeStartAppDialog(VeyonMasterInterface& master,
 														 const ComputerControlInterfaceList& computerControlInterfaces)
 {
-	StartAppDialog startAppDialog(master.mainWindow());
+	StartAppDialog startAppDialog(master.mainWindow(), computerControlInterfaces);
 
 	if (startAppDialog.exec() == QDialog::Accepted)
 	{

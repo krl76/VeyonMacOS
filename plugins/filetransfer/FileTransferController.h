@@ -28,7 +28,12 @@ public:
 	~FileTransferController() override;
 
 	void setFiles(const QStringList& files);
+	void addFiles(const QStringList& files);
 	void setInterfaces(const ComputerControlInterfaceList& interfaces);
+	const ComputerControlInterfaceList& interfaces() const
+	{
+		return m_interfaces;
+	}
 	void setFlags(Flags flags);
 	void setDestinationDirectory(const QString& destDir);
 
@@ -73,6 +78,7 @@ private:
 	int m_currentFileIndex;
 	QUuid m_currentTransferId;
 	QStringList m_files;
+	QStringList m_remoteNames;
 	Flags m_flags;
 	ComputerControlInterfaceList m_interfaces;
 

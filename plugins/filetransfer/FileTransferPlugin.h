@@ -12,6 +12,7 @@
 
 class FileCollectWorker;
 class FileTransferController;
+class RemoteFileSystemWorker;
 
 class FileTransferPlugin : public QObject, FeatureProviderInterface, PluginInterface, ConfigurationPagePluginInterface
 {
@@ -140,6 +141,9 @@ public:
 
 	ConfigurationPage* createConfigurationPage() override;
 
+	FileTransferController* fileTransferController();
+	FileCollectController* fileCollectController();
+
 private:
 	enum class LockedFileAction {
 		RetryOpeningLockedFile,
@@ -162,7 +166,8 @@ private:
 
 	const Feature m_distributeFilesFeature;
 	const Feature m_collectFilesFeature;
-	const FeatureList m_features = {m_distributeFilesFeature, m_collectFilesFeature};
+	const Feature m_fileManagerFeature;
+	const FeatureList m_features = {m_distributeFilesFeature, m_collectFilesFeature, m_fileManagerFeature};
 
 	FileTransferConfiguration m_configuration;
 
@@ -178,4 +183,7 @@ private:
 
 	QMap<FileCollection::Id, FileCollectWorker*> m_fileCollectWorkers;
 	QMap<FileCollection::Id, MessageContext> m_fileCollectionContexts;
+
+	RemoteFileSystemWorker* m_remoteFileSystemWorker = nullptr;
+	QMap<QUuid, MessageContext> m_fileManagerContexts;
 };

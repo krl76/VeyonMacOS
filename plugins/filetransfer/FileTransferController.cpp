@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2018-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QDir>
+#include <QDirIterator>
 #include <QFileInfo>
 
 #include "FileReadThread.h"
@@ -37,10 +39,57 @@ FileTransferController::~FileTransferController()
 
 
 
+static void expandLocalPaths(const QStringList& inputPaths, QStringList& outLocalFiles, QStringList& outRemoteNames)
+{
+	for (const auto& path : inputPaths)
+	{
+		const QFileInfo fi(path);
+		if (fi.exists() == false)
+		{
+			continue;
+		}
+		if (fi.isDir())
+		{
+			const QDir baseParent(fi.absolutePath());
+			QDirIterator it(fi.absoluteFilePath(), QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+			while (it.hasNext())
+			{
+				const QString filePath = it.next();
+				const QString relPath = baseParent.relativeFilePath(filePath);
+				if (outLocalFiles.contains(filePath) == false)
+				{
+					outLocalFiles.append(filePath);
+					outRemoteNames.append(relPath);
+				}
+			}
+		}
+		else
+		{
+			if (outLocalFiles.contains(path) == false)
+			{
+				outLocalFiles.append(path);
+				outRemoteNames.append(fi.fileName());
+			}
+		}
+	}
+}
+
+
+
 void FileTransferController::setFiles(const QStringList& files)
 {
-	m_files = files;
+	m_files.clear();
+	m_remoteNames.clear();
+	expandLocalPaths(files, m_files, m_remoteNames);
 	m_currentFileIndex = 0;
+	Q_EMIT filesChanged();
+}
+
+
+
+void FileTransferController::addFiles(const QStringList& files)
+{
+	expandLocalPaths(files, m_files, m_remoteNames);
 	Q_EMIT filesChanged();
 }
 
@@ -196,7 +245,8 @@ bool FileTransferController::openFile()
 
 	m_currentTransferId = QUuid::createUuid();
 
-	m_plugin->sendStartMessage(m_currentTransferId, QFileInfo(m_files.value(m_currentFileIndex)).fileName(),
+	const auto remoteName = m_remoteNames.value(m_currentFileIndex, QFileInfo(m_files.value(m_currentFileIndex)).fileName());
+	m_plugin->sendStartMessage(m_currentTransferId, remoteName,
 							   m_flags.testFlag(OverwriteExistingFiles), m_interfaces,
 							   m_destinationDirectory);
 
@@ -235,7 +285,8 @@ void FileTransferController::finishFile()
 		delete m_fileReadThread;
 		m_fileReadThread = nullptr;
 
-		m_plugin->sendFinishMessage(m_currentTransferId, QFileInfo(m_files.value(m_currentFileIndex)).fileName(),
+		const auto remoteName = m_remoteNames.value(m_currentFileIndex, QFileInfo(m_files.value(m_currentFileIndex)).fileName());
+		m_plugin->sendFinishMessage(m_currentTransferId, remoteName,
 									m_flags.testFlag(OpenFilesInApplication), m_interfaces);
 
 		m_currentTransferId = QUuid();

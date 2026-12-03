@@ -15,6 +15,8 @@ build_veyon_plugin(filetransfer
 	FileCollectTreeModel.cpp
 	FileCollectWorker.h
 	FileCollectWorker.cpp
+	FileManagerWindow.h
+	FileManagerWindow.cpp
 	FileTransferConfiguration.h
 	FileTransferConfigurationPage.cpp
 	FileTransferConfigurationPage.h
@@ -31,5 +33,7 @@ build_veyon_plugin(filetransfer
 	FileReadThread.h
 	ProgressItemDelegate.cpp
 	ProgressItemDelegate.h
+	RemoteFileSystemWorker.cpp
+	RemoteFileSystemWorker.h
 	filetransfer.qrc
 	)

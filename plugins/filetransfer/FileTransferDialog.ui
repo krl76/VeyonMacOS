@@ -31,7 +31,18 @@
         </property>
        </widget>
       </item>
-      <item row="3" column="0" colspan="2">
+      <item row="4" column="2">
+       <widget class="QToolButton" name="browseDestinationDirectoryButton">
+        <property name="toolTip">
+         <string>Browse folder on remote computer</string>
+        </property>
+        <property name="icon">
+         <iconset resource="../../core/resources/core.qrc">
+          <normaloff>:/core/document-open.png</normaloff>:/core/document-open.png</iconset>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0" colspan="3">
        <widget class="QRadioButton" name="transferAndOpenFolder">
         <property name="text">
          <string>Transfer and open destination folder</string>
@@ -41,7 +52,7 @@
         </attribute>
        </widget>
       </item>
-      <item row="2" column="0" colspan="2">
+      <item row="2" column="0" colspan="3">
        <widget class="QRadioButton" name="transferAndOpenProgram">
         <property name="text">
          <string>Transfer and open file(s) with associated program</string>
@@ -51,7 +62,7 @@
         </attribute>
        </widget>
       </item>
-      <item row="1" column="0" colspan="2">
+      <item row="1" column="0" colspan="3">
        <widget class="QRadioButton" name="transferOnly">
         <property name="text">
          <string>Transfer only</string>
@@ -64,7 +75,7 @@
         </attribute>
        </widget>
       </item>
-      <item row="0" column="0" colspan="2">
+      <item row="0" column="0" colspan="3">
        <widget class="QCheckBox" name="overwriteExistingFiles">
         <property name="text">
          <string>Overwrite existing files</string>
@@ -110,6 +121,7 @@
   <tabstop>fileListView</tabstop>
  </tabstops>
  <resources>
+  <include location="../../core/resources/core.qrc"/>
   <include location="filetransfer.qrc"/>
  </resources>
  <connections>

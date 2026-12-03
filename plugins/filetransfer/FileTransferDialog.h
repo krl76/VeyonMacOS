@@ -22,6 +22,8 @@ public:
 private:
 	void accept() override;
 	void reject() override;
+	void dragEnterEvent(QDragEnterEvent* event) override;
+	void dropEvent(QDropEvent* event) override;
 	void finish();
 
 	void updateProgress(int progress);
