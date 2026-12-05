@@ -73,8 +73,11 @@ target_compile_definitions(windows-platform PRIVATE ULTRAVNC_VEYON_SUPPORT)
 target_compile_options(windows-platform PRIVATE "-Wno-unknown-pragmas;-flarge-source-files;-Wno-misleading-indentation")
 set_source_files_properties(
 	${ultravnc_DIR}/winvnc/winvnc/vnckeymap.cpp
+	PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE COMPILE_FLAGS "-Wno-error"
+	)
+set_source_files_properties(
 	${ultravnc_DIR}/addon/ms-logon/authSSP/authSSP.cpp
 	${ultravnc_DIR}/addon/ms-logon/authSSP/GenClientServerContext.cpp
-	PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE COMPILE_FLAGS "-Wno-error"
+	PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE COMPILE_FLAGS "-Wno-error -D__try="
 	)
 set_source_files_properties(WindowsNetworkFunctions.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)

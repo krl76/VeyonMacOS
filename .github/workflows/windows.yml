@@ -118,12 +118,19 @@ jobs:
           cp /ucrt64/lib/qca-qt6/crypto/libqca-ossl.dll "$STAGE/crypto/" 2>/dev/null || \
             cp /ucrt64/share/qca-qt6/crypto/libqca-ossl.dll "$STAGE/crypto/" 2>/dev/null || \
             find /ucrt64 -name 'libqca-ossl.dll' -exec cp '{}' "$STAGE/crypto/" \; -quit
-          [ -f "$STAGE/imageformats/qjpeg.dll" ] || cp /ucrt64/share/qt6/plugins/imageformats/qjpeg.dll "$STAGE/imageformats/"
-          [ -f "$STAGE/platforms/qwindows.dll" ] || cp /ucrt64/share/qt6/plugins/platforms/qwindows.dll "$STAGE/platforms/"
+          QT_PLUGINS_DIR=""
+          for d in /ucrt64/share/qt6/plugins /ucrt64/lib/qt6/plugins; do
+            if [ -d "$d/platforms" ]; then
+              QT_PLUGINS_DIR="$d"
+              break
+            fi
+          done
+          [ -f "$STAGE/imageformats/qjpeg.dll" ] || cp "$QT_PLUGINS_DIR/imageformats/qjpeg.dll" "$STAGE/imageformats/"
+          [ -f "$STAGE/platforms/qwindows.dll" ] || cp "$QT_PLUGINS_DIR/platforms/qwindows.dll" "$STAGE/platforms/"
           if ! ls "$STAGE/styles/"*.dll >/dev/null 2>&1; then
-            cp /ucrt64/share/qt6/plugins/styles/*.dll "$STAGE/styles/"
+            cp "$QT_PLUGINS_DIR/styles/"*.dll "$STAGE/styles/"
           fi
-          [ -f "$STAGE/tls/qopensslbackend.dll" ] || cp /ucrt64/share/qt6/plugins/tls/qopensslbackend.dll "$STAGE/tls/"
+          [ -f "$STAGE/tls/qopensslbackend.dll" ] || cp "$QT_PLUGINS_DIR/tls/qopensslbackend.dll" "$STAGE/tls/"
 
           # Collect full closure of /ucrt64/bin DLL dependencies
           for pass in 1 2 3; do
