@@ -38,6 +38,7 @@ QString localizedText(const QString& en, const QString& ru)
 	return isRussianLocale() ? ru : en;
 }
 
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 QString normalizeMacAddress(const QString& rawMac)
 {
 	const auto parts = rawMac.trimmed().split(QLatin1Char(':'));
@@ -54,6 +55,7 @@ QString normalizeMacAddress(const QString& rawMac)
 	}
 	return padded.join(QLatin1Char(':'));
 }
+#endif
 
 }
 
