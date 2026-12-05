@@ -67,6 +67,9 @@ jobs:
       - name: Configure and build Veyon (win64)
         run: |
           set -euo pipefail
+          # Keep checked-in .ts timestamps newer than sources so Windows Ninja/cmd.exe
+          # does not hit the 32KB command-line limit invoking lupdate across all sources.
+          touch translations/*.ts
           cmake -B build-win64 -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
