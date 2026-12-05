@@ -147,10 +147,11 @@ jobs:
           # Package portable zip (can also drop veyon-core.dll + plugins/filetransfer.dll onto existing clients)
           (cd dist/windows && zip -r "../../dist/Veyon-4.11.6-win64-portable.zip" veyon-win64)
 
-          # Build NSIS installer
+          # Build NSIS installer (convert POSIX slashes in staged veyon.nsi to Windows backslashes)
           cp -r nsis "$STAGE/"
           cp build-win64/nsis/veyon.nsi "$STAGE/"
-          (cd "$STAGE" && makensis -NOCD veyon.nsi)
+          sed -i -E 's#"(nsis|plugins|translations|crypto|imageformats|platforms|styles|tls|interception)/#"\1\\#g' "$STAGE/veyon.nsi"
+          (cd "$STAGE" && makensis veyon.nsi)
           mv "$STAGE"/veyon-*setup.exe dist/
 
           ls -lh dist/
