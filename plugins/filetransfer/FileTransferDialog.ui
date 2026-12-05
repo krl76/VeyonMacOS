@@ -32,6 +32,13 @@
        </widget>
       </item>
       <item row="4" column="2">
+       <widget class="QToolButton" name="presetDestinationButton">
+        <property name="text">
+         <string>Presets</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="3">
        <widget class="QToolButton" name="browseDestinationDirectoryButton">
         <property name="toolTip">
          <string>Browse folder on remote computer</string>
@@ -42,7 +49,7 @@
         </property>
        </widget>
       </item>
-      <item row="3" column="0" colspan="3">
+      <item row="3" column="0" colspan="4">
        <widget class="QRadioButton" name="transferAndOpenFolder">
         <property name="text">
          <string>Transfer and open destination folder</string>
@@ -52,7 +59,7 @@
         </attribute>
        </widget>
       </item>
-      <item row="2" column="0" colspan="3">
+      <item row="2" column="0" colspan="4">
        <widget class="QRadioButton" name="transferAndOpenProgram">
         <property name="text">
          <string>Transfer and open file(s) with associated program</string>
@@ -62,7 +69,7 @@
         </attribute>
        </widget>
       </item>
-      <item row="1" column="0" colspan="3">
+      <item row="1" column="0" colspan="4">
        <widget class="QRadioButton" name="transferOnly">
         <property name="text">
          <string>Transfer only</string>
@@ -75,7 +82,7 @@
         </attribute>
        </widget>
       </item>
-      <item row="0" column="0" colspan="3">
+      <item row="0" column="0" colspan="4">
        <widget class="QCheckBox" name="overwriteExistingFiles">
         <property name="text">
          <string>Overwrite existing files</string>
@@ -92,9 +99,71 @@
      </property>
      <layout class="QVBoxLayout" name="verticalLayout_2">
       <item>
+       <widget class="QWidget" name="filesToolbarWidget" native="true">
+        <layout class="QHBoxLayout" name="horizontalLayout_files">
+         <property name="leftMargin">
+          <number>0</number>
+         </property>
+         <property name="topMargin">
+          <number>0</number>
+         </property>
+         <property name="rightMargin">
+          <number>0</number>
+         </property>
+         <property name="bottomMargin">
+          <number>0</number>
+         </property>
+         <item>
+          <widget class="QPushButton" name="addFilesButton">
+           <property name="text">
+            <string>Add files...</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="addFolderButton">
+           <property name="text">
+            <string>Add folder...</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="horizontalSpacer_files">
+           <property name="orientation">
+            <enum>Qt::Orientation::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>40</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QPushButton" name="removeFilesButton">
+           <property name="text">
+            <string>Remove</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="clearFilesButton">
+           <property name="text">
+            <string>Clear</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
        <widget class="QListView" name="fileListView">
         <property name="editTriggers">
          <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
+        </property>
+        <property name="selectionMode">
+         <enum>QAbstractItemView::SelectionMode::ExtendedSelection</enum>
         </property>
        </widget>
       </item>

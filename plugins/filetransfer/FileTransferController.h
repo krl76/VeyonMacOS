@@ -29,6 +29,7 @@ public:
 
 	void setFiles(const QStringList& files);
 	void addFiles(const QStringList& files);
+	void removeFilesAt(const QList<int>& rows);
 	void setInterfaces(const ComputerControlInterfaceList& interfaces);
 	const ComputerControlInterfaceList& interfaces() const
 	{
@@ -41,6 +42,7 @@ public:
 	void stop();
 
 	const QStringList& files() const;
+	const QStringList& remoteNames() const;
 
 	int currentFileIndex() const;
 

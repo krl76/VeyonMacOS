@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2018-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <utility>
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -95,6 +98,34 @@ void FileTransferController::addFiles(const QStringList& files)
 
 
 
+void FileTransferController::removeFilesAt(const QList<int>& rows)
+{
+	if (rows.isEmpty() || isRunning())
+	{
+		return;
+	}
+
+	auto sortedRows = rows;
+	std::sort(sortedRows.begin(), sortedRows.end(), std::greater<int>());
+	sortedRows.erase(std::unique(sortedRows.begin(), sortedRows.end()), sortedRows.end());
+
+	for (const int row : sortedRows)
+	{
+		if (row >= 0 && row < m_files.size())
+		{
+			m_files.removeAt(row);
+			if (row < m_remoteNames.size())
+			{
+				m_remoteNames.removeAt(row);
+			}
+		}
+	}
+
+	Q_EMIT filesChanged();
+}
+
+
+
 void FileTransferController::setInterfaces(const ComputerControlInterfaceList& interfaces)
 {
 	m_interfaces = interfaces;
@@ -153,6 +184,13 @@ void FileTransferController::stop()
 const QStringList& FileTransferController::files() const
 {
 	return m_files;
+}
+
+
+
+const QStringList& FileTransferController::remoteNames() const
+{
+	return m_remoteNames;
 }
 
 
@@ -220,6 +258,46 @@ void FileTransferController::process()
 
 
 
+namespace {
+QString joinDestinationSubdir(const QString& baseDir, const QString& subDir)
+{
+	if (subDir.isEmpty())
+	{
+		return baseDir;
+	}
+	if (baseDir.isEmpty())
+	{
+		return subDir;
+	}
+
+	QString cleanBase = baseDir;
+	const bool endsWithSep = cleanBase.endsWith(QLatin1Char('/')) || cleanBase.endsWith(QLatin1Char('\\'));
+	const QChar sep = cleanBase.contains(QLatin1Char('\\')) ? QLatin1Char('\\') : QLatin1Char('/');
+	QString cleanSub = subDir;
+	if (sep == QLatin1Char('\\'))
+	{
+		cleanSub.replace(QLatin1Char('/'), QLatin1Char('\\'));
+	}
+	if (endsWithSep)
+	{
+		return cleanBase + cleanSub;
+	}
+	return cleanBase + sep + cleanSub;
+}
+
+std::pair<QString, QString> splitRemotePath(const QString& remotePath)
+{
+	const int lastSlash = remotePath.lastIndexOf(QLatin1Char('/'));
+	if (lastSlash <= 0)
+	{
+		return {{}, remotePath};
+	}
+	return {remotePath.left(lastSlash), remotePath.mid(lastSlash + 1)};
+}
+}
+
+
+
 bool FileTransferController::openFile()
 {
 	if (m_currentFileIndex >= m_files.count())
@@ -246,9 +324,14 @@ bool FileTransferController::openFile()
 	m_currentTransferId = QUuid::createUuid();
 
 	const auto remoteName = m_remoteNames.value(m_currentFileIndex, QFileInfo(m_files.value(m_currentFileIndex)).fileName());
-	m_plugin->sendStartMessage(m_currentTransferId, remoteName,
+	const auto [subDir, baseFileName] = splitRemotePath(remoteName);
+	const auto effectiveDestDir = joinDestinationSubdir(m_destinationDirectory, subDir);
+
+	// Sending folder subpaths in DestinationDirectory lets even unmodified upstream 4.11.6 clients
+	// create nested directories cleanly via ensurePathExists().
+	m_plugin->sendStartMessage(m_currentTransferId, baseFileName,
 							   m_flags.testFlag(OverwriteExistingFiles), m_interfaces,
-							   m_destinationDirectory);
+							   effectiveDestDir);
 
 	return true;
 }
@@ -286,7 +369,9 @@ void FileTransferController::finishFile()
 		m_fileReadThread = nullptr;
 
 		const auto remoteName = m_remoteNames.value(m_currentFileIndex, QFileInfo(m_files.value(m_currentFileIndex)).fileName());
-		m_plugin->sendFinishMessage(m_currentTransferId, remoteName,
+		const auto [subDir, baseFileName] = splitRemotePath(remoteName);
+		Q_UNUSED(subDir)
+		m_plugin->sendFinishMessage(m_currentTransferId, baseFileName,
 									m_flags.testFlag(OpenFilesInApplication), m_interfaces);
 
 		m_currentTransferId = QUuid();

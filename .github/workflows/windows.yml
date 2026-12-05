@@ -23,36 +23,54 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Setup MSYS2 MinGW64
+      - name: Setup MSYS2 UCRT64
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-qt6-base
-            mingw-w64-x86_64-qt6-5compat
-            mingw-w64-x86_64-qt6-tools
-            mingw-w64-x86_64-qt6-httpserver
-            mingw-w64-x86_64-qt6-websockets
-            mingw-w64-x86_64-qca-qt6
-            mingw-w64-x86_64-openssl
-            mingw-w64-x86_64-libjpeg-turbo
-            mingw-w64-x86_64-libpng
-            mingw-w64-x86_64-lzo2
-            mingw-w64-x86_64-openldap
-            mingw-w64-x86_64-cyrus-sasl
-            mingw-w64-x86_64-nsis
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-tools-git
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-translations
+            mingw-w64-ucrt-x86_64-qt6-httpserver
+            mingw-w64-ucrt-x86_64-qt6-websockets
+            mingw-w64-ucrt-x86_64-qca-qt6
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-lzo2
+            mingw-w64-ucrt-x86_64-openldap
+            mingw-w64-ucrt-x86_64-cyrus-sasl
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-nsis
+            curl
+            unzip
             zip
+
+      - name: Install Interception SDK for Windows Platform Plugin
+        run: |
+          set -euo pipefail
+          curl -fL "https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip" -o /tmp/Interception.zip
+          rm -rf /tmp/interception-sdk
+          unzip -q /tmp/Interception.zip -d /tmp/interception-sdk
+          cp /tmp/interception-sdk/Interception/library/interception.h /ucrt64/include/
+          cp /tmp/interception-sdk/Interception/library/x64/interception.dll /ucrt64/bin/
+          gendef - /tmp/interception-sdk/Interception/library/x64/interception.dll > /tmp/interception.def
+          dlltool -d /tmp/interception.def -l /ucrt64/lib/libinterception.dll.a -D interception.dll
 
       - name: Configure and build Veyon (win64)
         run: |
-          set -e
+          set -euo pipefail
           cmake -B build-win64 -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+            -DQT_TRANSLATIONS_DIR=/ucrt64/share/qt6/translations \
             -DWITH_BUNDLED_LIBVNC=ON \
             -DWITH_LTO=OFF \
             -DWITH_WEBAPI=OFF
@@ -60,46 +78,62 @@ jobs:
 
       - name: Stage Windows binaries and build NSIS installer
         run: |
-          set -e
+          set -euo pipefail
           STAGE="dist/windows/veyon-win64"
-          rm -rf "$STAGE"
-          mkdir -p "$STAGE/plugins" "$STAGE/translations" "$STAGE/crypto" "$STAGE/interception"
+          rm -rf "$STAGE" dist/Veyon-*-win64-portable.zip dist/veyon-*setup.exe
+          mkdir -p "$STAGE/plugins" "$STAGE/translations" "$STAGE/crypto" "$STAGE/interception" \
+                   "$STAGE/imageformats" "$STAGE/platforms" "$STAGE/styles" "$STAGE/tls"
 
           cp build-win64/core/veyon-core.dll "$STAGE/"
           find build-win64 -mindepth 2 -maxdepth 3 -name 'veyon-*.exe' -exec cp '{}' "$STAGE/" \;
           find build-win64/plugins -name '*.dll' -exec cp '{}' "$STAGE/plugins/" \;
           find "$STAGE/plugins" -maxdepth 1 -name 'lib*.dll' -exec mv '{}' "$STAGE/" \;
           [ -f "$STAGE/plugins/vnchooks.dll" ] && mv "$STAGE/plugins/vnchooks.dll" "$STAGE/" || true
+          find build-win64/3rdparty -name '*.dll' -exec cp '{}' "$STAGE/" \; 2>/dev/null || true
+
           cp build-win64/translations/*.qm "$STAGE/translations/" 2>/dev/null || true
-          cp 3rdparty/interception/* "$STAGE/interception/" 2>/dev/null || true
-          cp 3rdparty/ddengine/ddengine64.dll "$STAGE/" 2>/dev/null || true
+          cp 3rdparty/interception/* "$STAGE/interception/"
+          cp /ucrt64/bin/interception.dll "$STAGE/"
+          cp 3rdparty/ddengine/ddengine64.dll "$STAGE/"
+          cp COPYING "$STAGE/COPYING"
           cp COPYING "$STAGE/LICENSE.TXT"
           cp README.md "$STAGE/README.TXT"
 
-          # Deploy Qt6 runtime & MinGW dependencies
+          # Deploy Qt6 runtime and plugins
           windeployqt6 --no-translations --no-opengl-sw --no-system-d3d-compiler \
-            "$STAGE/veyon-master.exe" \
-            "$STAGE/veyon-server.exe" \
-            "$STAGE/veyon-service.exe" \
-            "$STAGE/veyon-worker.exe" \
-            "$STAGE/veyon-configurator.exe" \
-            "$STAGE/veyon-cli.exe"
+            "$STAGE"/veyon-*.exe "$STAGE"/plugins/*.dll
 
-          # Copy QCA OpenSSL plugin & extra MinGW DLLs
-          cp /mingw64/lib/qca-qt6/crypto/libqca-ossl.dll "$STAGE/crypto/" 2>/dev/null || true
-          for dll in libqca-qt6.dll libssl-3-x64.dll libcrypto-3-x64.dll libjpeg-8.dll libpng16-16.dll liblzo2-2.dll libldap.dll liblber.dll libsasl2-3.dll zlib1.dll libwinpthread-1.dll libstdc++-6.dll libgcc_s_seh-1.dll; do
-            [ -f "/mingw64/bin/$dll" ] && cp "/mingw64/bin/$dll" "$STAGE/" || true
+          # Ensure Qt plugins and QCA OpenSSL plugin expected by veyon.nsi exist
+          cp /ucrt64/lib/qca-qt6/crypto/libqca-ossl.dll "$STAGE/crypto/" 2>/dev/null || \
+            cp /ucrt64/share/qca-qt6/crypto/libqca-ossl.dll "$STAGE/crypto/" 2>/dev/null || \
+            find /ucrt64 -name 'libqca-ossl.dll' -exec cp '{}' "$STAGE/crypto/" \; -quit
+          [ -f "$STAGE/imageformats/qjpeg.dll" ] || cp /ucrt64/share/qt6/plugins/imageformats/qjpeg.dll "$STAGE/imageformats/"
+          [ -f "$STAGE/platforms/qwindows.dll" ] || cp /ucrt64/share/qt6/plugins/platforms/qwindows.dll "$STAGE/platforms/"
+          if ! ls "$STAGE/styles/"*.dll >/dev/null 2>&1; then
+            cp /ucrt64/share/qt6/plugins/styles/*.dll "$STAGE/styles/"
+          fi
+          [ -f "$STAGE/tls/qopensslbackend.dll" ] || cp /ucrt64/share/qt6/plugins/tls/qopensslbackend.dll "$STAGE/tls/"
+
+          # Collect full closure of /ucrt64/bin DLL dependencies
+          for pass in 1 2 3; do
+            while IFS= read -r dll_path; do
+              [ -f "$dll_path" ] || continue
+              base=$(basename "$dll_path")
+              [ -f "$STAGE/$base" ] || cp "$dll_path" "$STAGE/"
+            done < <(ldd "$STAGE"/*.exe "$STAGE"/*.dll "$STAGE"/plugins/*.dll "$STAGE"/crypto/*.dll \
+                         "$STAGE"/imageformats/*.dll "$STAGE"/platforms/*.dll "$STAGE"/styles/*.dll \
+                         "$STAGE"/tls/*.dll 2>/dev/null \
+                     | awk '/=> \/ucrt64\/bin\//{print $3}' | sort -u)
           done
 
           # Package portable zip (can also drop veyon-core.dll + plugins/filetransfer.dll onto existing clients)
-          (cd dist/windows && zip -r "../Veyon-4.11.6-win64-portable.zip" veyon-win64)
+          (cd dist/windows && zip -r "../../dist/Veyon-4.11.6-win64-portable.zip" veyon-win64)
 
-          # Build NSIS installer if veyon.nsi was generated
-          if [ -f build-win64/nsis/veyon.nsi ]; then
-            cp -r nsis "$STAGE/"
-            cp build-win64/nsis/veyon.nsi "$STAGE/"
-            makensis "$STAGE/veyon.nsi" && mv "$STAGE"/veyon-*setup.exe dist/ || true
-          fi
+          # Build NSIS installer
+          cp -r nsis "$STAGE/"
+          cp build-win64/nsis/veyon.nsi "$STAGE/"
+          (cd "$STAGE" && makensis -NOCD veyon.nsi)
+          mv "$STAGE"/veyon-*setup.exe dist/
 
           ls -lh dist/
 

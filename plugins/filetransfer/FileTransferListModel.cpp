@@ -28,20 +28,41 @@ FileTransferListModel::FileTransferListModel(FileTransferController* controller,
 
 QVariant FileTransferListModel::data(const QModelIndex& index, int role) const
 {
-	if (index.isValid() && role == Qt::DecorationRole)
+	if (index.isValid())
 	{
-		int currentRow = m_controller->currentFileIndex();
-
-		if (index.row() < currentRow)
+		if (role == Qt::DecorationRole)
 		{
-			return m_finishedPixmap;
-		}
-		else if (index.row() > currentRow || m_controller->isRunning() == false)
-		{
-			return m_scheduledPixmap;
+			int currentRow = m_controller->currentFileIndex();
+
+			if (index.row() < currentRow)
+			{
+				return m_finishedPixmap;
+			}
+			else if (index.row() > currentRow || m_controller->isRunning() == false)
+			{
+				return m_scheduledPixmap;
+			}
+
+			return m_transferringPixmap;
 		}
 
-		return m_transferringPixmap;
+		if (role == Qt::DisplayRole)
+		{
+			const auto& names = m_controller->remoteNames();
+			if (index.row() >= 0 && index.row() < names.size() && names.at(index.row()).isEmpty() == false)
+			{
+				return names.at(index.row());
+			}
+		}
+
+		if (role == Qt::ToolTipRole)
+		{
+			const auto& files = m_controller->files();
+			if (index.row() >= 0 && index.row() < files.size())
+			{
+				return files.at(index.row());
+			}
+		}
 	}
 
 	return QStringListModel::data(index, role);
