@@ -216,11 +216,17 @@ if(WITH_BUNDLED_LIBVNC)
 	set_default_target_properties(vncserver)
 
 	target_compile_options(vncclient PRIVATE "-Wno-unused-function;-Wno-unused-variable;-Wno-deprecated-declarations")
+	if(WIN32)
+		# 3rdparty libvncserver/libvncclient call ANSI Win32 APIs (e.g. GetComputerNameA) with char*
+		target_compile_options(vncclient PRIVATE "-UUNICODE;-U_UNICODE")
+		target_compile_options(vncserver PRIVATE "-UUNICODE;-U_UNICODE")
+	endif()
 	if(CMAKE_C_COMPILER_ID MATCHES "Clang")
 		target_compile_options(vncclient PRIVATE "-Wno-error")
 		target_compile_options(vncserver PRIVATE "-Wno-error;-Wno-deprecated-declarations;-Wno-unused-function;-Wno-unused-variable;-Wno-unused-but-set-variable;-Wno-ignored-qualifiers;-Wno-incompatible-pointer-types-discards-qualifiers;-Wno-unused-result;-Wno-switch;-Wno-uninitialized")
 	else()
-		target_compile_options(vncserver PRIVATE "-Wno-deprecated-declarations;-Wno-unused-function;-Wno-unused-variable;-Wno-unused-but-set-variable;-Wno-discarded-qualifiers;-Wno-unused-result;-Wno-restrict;-Wno-switch;-Wno-maybe-uninitialized")
+		target_compile_options(vncclient PRIVATE "-Wno-error")
+		target_compile_options(vncserver PRIVATE "-Wno-error;-Wno-deprecated-declarations;-Wno-unused-function;-Wno-unused-variable;-Wno-unused-but-set-variable;-Wno-discarded-qualifiers;-Wno-unused-result;-Wno-restrict;-Wno-switch;-Wno-maybe-uninitialized")
 	endif()
 
 	target_include_directories(vncclient PUBLIC
