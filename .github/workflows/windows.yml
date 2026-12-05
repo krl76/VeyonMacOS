@@ -67,17 +67,25 @@ jobs:
       - name: Configure and build Veyon (win64)
         run: |
           set -euo pipefail
-          # Keep checked-in .ts timestamps newer than sources so Windows Ninja/cmd.exe
-          # does not hit the 32KB command-line limit invoking lupdate across all sources.
-          touch translations/*.ts
+          # Build with WITH_TRANSLATIONS=OFF so Windows Ninja/cmd.exe never hits
+          # the 32KB command-line limit invoking lupdate across all sources,
+          # then compile checked-in .ts files directly via lrelease below.
           cmake -B build-win64 -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
             -DQT_TRANSLATIONS_DIR=/ucrt64/share/qt6/translations \
+            -DWITH_TRANSLATIONS=OFF \
             -DWITH_BUNDLED_LIBVNC=ON \
             -DWITH_LTO=OFF \
             -DWITH_WEBAPI=OFF
           cmake --build build-win64 -j$(nproc)
+
+          LRELEASE=$(command -v lrelease-qt6 || command -v lrelease || find /ucrt64 -name 'lrelease*.exe' | head -n 1)
+          mkdir -p build-win64/translations
+          for ts in translations/*.ts; do
+            base=$(basename "$ts" .ts)
+            "$LRELEASE" "$ts" -qm "build-win64/translations/${base}.qm"
+          done
 
       - name: Stage Windows binaries and build NSIS installer
         run: |
