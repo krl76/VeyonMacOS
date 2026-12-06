@@ -2,12 +2,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QApplication>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QLocale>
 #include <QMenu>
+#include <QMimeData>
 #include <QScrollBar>
 #include <QShowEvent>
 #include <QTimer>
+#include <QUrl>
 
 #include "ComputerControlListModel.h"
 #include "ComputerItemDelegate.h"
@@ -510,4 +516,130 @@ void ComputerMonitoringWidget::wheelEvent(QWheelEvent* event)
 	{
 		QListView::wheelEvent(event);
 	}
+}
+
+
+
+namespace {
+QStringList extractLocalDropPaths(const QMimeData* mimeData)
+{
+	QStringList paths;
+	if (mimeData == nullptr || mimeData->hasUrls() == false)
+	{
+		return paths;
+	}
+
+	const auto urls = mimeData->urls();
+	for (const auto& url : urls)
+	{
+		if (url.isLocalFile())
+		{
+			const QString localPath = url.toLocalFile();
+			if (localPath.isEmpty() == false && QFileInfo::exists(localPath))
+			{
+				paths.append(localPath);
+			}
+		}
+	}
+
+	return paths;
+}
+}
+
+
+
+void ComputerMonitoringWidget::dragEnterEvent(QDragEnterEvent* event)
+{
+	if (extractLocalDropPaths(event->mimeData()).isEmpty() == false)
+	{
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
+		return;
+	}
+
+	FlexibleListView::dragEnterEvent(event);
+}
+
+
+
+void ComputerMonitoringWidget::dragMoveEvent(QDragMoveEvent* event)
+{
+	if (extractLocalDropPaths(event->mimeData()).isEmpty() == false)
+	{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const QPoint pos = event->position().toPoint();
+#else
+		const QPoint pos = event->pos();
+#endif
+		if (indexAt(pos).isValid() || selectedComputerControlInterfaces().isEmpty() == false)
+		{
+			event->setDropAction(Qt::CopyAction);
+			event->accept();
+		}
+		else
+		{
+			event->ignore();
+		}
+		return;
+	}
+
+	FlexibleListView::dragMoveEvent(event);
+}
+
+
+
+void ComputerMonitoringWidget::dropEvent(QDropEvent* event)
+{
+	const QStringList paths = extractLocalDropPaths(event->mimeData());
+	if (paths.isEmpty() == false)
+	{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const QPoint pos = event->position().toPoint();
+#else
+		const QPoint pos = event->pos();
+#endif
+		const QModelIndex idx = indexAt(pos);
+		ComputerControlInterfaceList targets;
+		if (idx.isValid())
+		{
+			if (selectionModel() && selectionModel()->isSelected(idx))
+			{
+				targets = selectedComputerControlInterfaces();
+			}
+			else if (model())
+			{
+				const auto cci = model()->data(idx, ComputerControlListModel::ControlInterfaceRole)
+					.value<ComputerControlInterface::Pointer>();
+				if (cci.isNull() == false)
+				{
+					targets.append(cci);
+				}
+			}
+		}
+		else
+		{
+			targets = selectedComputerControlInterfaces();
+		}
+
+		if (targets.isEmpty() == false)
+		{
+			static const Feature::Uid DistributeFilesFeatureUid(QStringLiteral("4a70bd5a-fab2-4a4b-a92a-a1e81d2b75ed"));
+			const QVariantMap args{
+				{QStringLiteral("files"), paths},
+				{QStringLiteral("destinationDirectory"), QStringLiteral("Desktop")},
+				{QStringLiteral("overwriteExistingFile"), true},
+			};
+			VeyonCore::featureManager().controlFeature(DistributeFilesFeatureUid,
+													   FeatureProviderInterface::Operation::Start,
+													   args, targets);
+			event->setDropAction(Qt::CopyAction);
+			event->accept();
+			return;
+		}
+
+		event->ignore();
+		return;
+	}
+
+	FlexibleListView::dropEvent(event);
 }

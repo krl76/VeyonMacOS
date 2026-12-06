@@ -6,6 +6,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QPoint>
+#include <QTimer>
 
 #include "BuiltinFeatures.h"
 #include "FeatureWorkerManager.h"
@@ -27,6 +29,7 @@
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
 #include "VeyonWorkerInterface.h"
+#include "WindowsRemoteDrop.h"
 
 
 // Resolve a path relative to the active user's home directory.
@@ -147,6 +150,7 @@ bool FileTransferPlugin::startFeature(VeyonMasterInterface& master, const Featur
 		{
 			m_fileTransferController->setFiles({});
 			m_fileTransferController->setDestinationDirectory({});
+			m_fileTransferController->clearDropTarget();
 			m_fileTransferController->setInterfaces(computerControlInterfaces);
 		}
 
@@ -277,11 +281,28 @@ bool FileTransferPlugin::handleFeatureMessage(VeyonServerInterface& server,
 
 	if (message.featureUid() == m_distributeFilesFeature.uid())
 	{
-		if (message.command<FeatureCommand>() == FeatureCommand::FinishFileTransfer)
+		if (message.command<FeatureCommand>() == FeatureCommand::FinishFileTransfer &&
+			message.hasArgument(Argument::DropBatchId) == false)
 		{
 			VeyonCore::builtinFeatures().systemTrayIcon().showMessage(tr("File transfer"),
 																	  tr("Received file %1.").arg(message.argument(Argument::FileName).toString()),
 																	  server.featureWorkerManager());
+		}
+		else if (message.command<FeatureCommand>() == FeatureCommand::FinishDropBatch)
+		{
+			const auto items = message.argument(Argument::DropTopLevelItems).toStringList();
+			if (items.size() == 1)
+			{
+				VeyonCore::builtinFeatures().systemTrayIcon().showMessage(tr("File transfer"),
+																		  tr("Received file %1.").arg(items.constFirst()),
+																		  server.featureWorkerManager());
+			}
+			else if (items.size() > 1)
+			{
+				VeyonCore::builtinFeatures().systemTrayIcon().showMessage(tr("File transfer"),
+																		  tr("Received %1 items.").arg(items.size()),
+																		  server.featureWorkerManager());
+			}
 		}
 
 		// forward message to worker
@@ -403,7 +424,9 @@ bool FileTransferPlugin::handleFeatureMessage(VeyonWorkerInterface& worker, cons
 
 void FileTransferPlugin::sendStartMessage(QUuid transferId, const QString& fileName,
 										  bool overwriteExistingFile, const ComputerControlInterfaceList& interfaces,
-										  const QString& destinationDirectory)
+										  const QString& destinationDirectory,
+										  QUuid dropBatchId,
+										  const QString& dropRelativeSubDir)
 {
 	FeatureMessage msg(m_distributeFilesFeature.uid(), FeatureCommand::StartFileTransfer);
 	msg.addArgument(Argument::TransferId, transferId);
@@ -413,6 +436,15 @@ void FileTransferPlugin::sendStartMessage(QUuid transferId, const QString& fileN
 	if (destinationDirectory.isEmpty() == false)
 	{
 		msg.addArgument(Argument::DestinationDirectory, destinationDirectory);
+	}
+
+	if (dropBatchId.isNull() == false)
+	{
+		msg.addArgument(Argument::DropBatchId, dropBatchId);
+		if (dropRelativeSubDir.isEmpty() == false)
+		{
+			msg.addArgument(Argument::DropRelativeSubDir, dropRelativeSubDir);
+		}
 	}
 
 	sendFeatureMessage(msg, interfaces);
@@ -438,9 +470,31 @@ void FileTransferPlugin::sendCancelMessage(QUuid transferId,
 
 
 void FileTransferPlugin::sendFinishMessage(QUuid transferId, const QString& fileName,
-										   bool openFileInApplication, const ComputerControlInterfaceList& interfaces)
+										   bool openFileInApplication, const ComputerControlInterfaceList& interfaces,
+										   QUuid dropBatchId)
 {
-	sendFeatureMessage(FeatureMessage(m_distributeFilesFeature.uid(), FeatureCommand::FinishFileTransfer).addArgument(Argument::TransferId, transferId).addArgument(Argument::FileName, fileName).addArgument(Argument::OpenFileInApplication, openFileInApplication), interfaces);
+	FeatureMessage msg(m_distributeFilesFeature.uid(), FeatureCommand::FinishFileTransfer);
+	msg.addArgument(Argument::TransferId, transferId);
+	msg.addArgument(Argument::FileName, fileName);
+	msg.addArgument(Argument::OpenFileInApplication, openFileInApplication);
+	if (dropBatchId.isNull() == false)
+	{
+		msg.addArgument(Argument::DropBatchId, dropBatchId);
+	}
+	sendFeatureMessage(msg, interfaces);
+}
+
+
+
+void FileTransferPlugin::sendFinishDropBatchMessage(QUuid dropBatchId, const QPoint& targetPoint,
+													const QStringList& topLevelItems,
+													const ComputerControlInterfaceList& interfaces)
+{
+	FeatureMessage msg(m_distributeFilesFeature.uid(), FeatureCommand::FinishDropBatch);
+	msg.addArgument(Argument::DropBatchId, dropBatchId);
+	msg.addArgument(Argument::DropTargetPoint, targetPoint);
+	msg.addArgument(Argument::DropTopLevelItems, topLevelItems);
+	sendFeatureMessage(msg, interfaces);
 }
 
 
@@ -622,7 +676,37 @@ bool FileTransferPlugin::handleDistributeFilesMessage(const FeatureMessage& mess
 
 		{
 			QString destDir;
-			if (message.hasArgument(Argument::DestinationDirectory))
+			const QUuid dropBatchId = message.hasArgument(Argument::DropBatchId)
+				? message.argument(Argument::DropBatchId).toUuid()
+				: QUuid{};
+
+			if (dropBatchId.isNull() == false)
+			{
+				QString stagingRoot = m_dropBatchStagingDirs.value(dropBatchId);
+				if (stagingRoot.isEmpty())
+				{
+					stagingRoot = QDir::cleanPath(WindowsRemoteDrop::stagingRootDirectory() +
+												  QLatin1Char('/') +
+												  dropBatchId.toString(QUuid::WithoutBraces));
+					m_dropBatchStagingDirs.insert(dropBatchId, stagingRoot);
+				}
+
+				const QString dropSubDir = message.argument(Argument::DropRelativeSubDir).toString();
+				if (dropSubDir.isEmpty())
+				{
+					destDir = stagingRoot;
+				}
+				else
+				{
+					destDir = Filesystem::safeJoin(stagingRoot, dropSubDir);
+					if (destDir.isEmpty())
+					{
+						vWarning() << "rejecting invalid drop relative subdir" << dropSubDir;
+						return true;
+					}
+				}
+			}
+			else if (message.hasArgument(Argument::DestinationDirectory))
 			{
 				const auto customDestinationDirectory = message.argument(Argument::DestinationDirectory).toString();
 				if (m_configuration.allowCustomDestinationDirectory())
@@ -736,12 +820,37 @@ bool FileTransferPlugin::handleDistributeFilesMessage(const FeatureMessage& mess
 		m_currentTransferId = QUuid();
 		return true;
 
+	case FeatureCommand::FinishDropBatch:
+		{
+			const QUuid dropBatchId = message.argument(Argument::DropBatchId).toUuid();
+			const QPoint targetPoint = message.argument(Argument::DropTargetPoint).toPoint();
+			const QStringList topLevelItems = message.argument(Argument::DropTopLevelItems).toStringList();
+			const QString stagingDir = m_dropBatchStagingDirs.take(dropBatchId);
+			if (stagingDir.isEmpty() == false)
+			{
+				QString summary;
+				const bool ok = WindowsRemoteDrop::performDrop(targetPoint, stagingDir, topLevelItems, &summary);
+				vInfo() << "FinishDropBatch batch=" << dropBatchId << "point=" << targetPoint
+						<< "items=" << topLevelItems << "ok=" << ok << "summary=" << summary;
+				m_recentDropCompleted = true;
+			}
+		}
+		return true;
+
 	case FeatureCommand::OpenTransferFolder:
 		QDesktopServices::openUrl(QUrl::fromLocalFile(destinationDirectory()));
 		return true;
 
 	case FeatureCommand::StopWorker:
-		QCoreApplication::quit();
+		if (m_recentDropCompleted)
+		{
+			m_recentDropCompleted = false;
+			QTimer::singleShot(300, qApp, &QCoreApplication::quit);
+		}
+		else
+		{
+			QCoreApplication::quit();
+		}
 		return true;
 
 	default:
@@ -870,6 +979,12 @@ bool FileTransferPlugin::controlDistributeFilesFeature(Operation operation, cons
 {
 	if (operation == Operation::Initialize)
 	{
+		if (m_fileTransferController && m_fileTransferController->isRunning())
+		{
+			vWarning() << "file transfer already in progress";
+			return false;
+		}
+
 		auto files = arguments.value(argToString(Argument::Files)).toStringList();
 		if (files.isEmpty())
 		{
@@ -891,13 +1006,49 @@ bool FileTransferPlugin::controlDistributeFilesFeature(Operation operation, cons
 		}
 
 		m_fileTransferController->setFiles(files);
+		if (m_fileTransferController->files().isEmpty())
+		{
+			return false;
+		}
+
 		m_fileTransferController->setInterfaces(computerControlInterfaces);
 
-		// Set custom destination directory if provided
 		if (arguments.contains(argToString(Argument::DestinationDirectory)))
 		{
 			m_fileTransferController->setDestinationDirectory(
 				arguments.value(argToString(Argument::DestinationDirectory)).toString());
+		}
+		else
+		{
+			m_fileTransferController->setDestinationDirectory({});
+		}
+
+		FileTransferController::Flags flags = FileTransferController::Transfer;
+		if (arguments.value(argToString(Argument::OverwriteExistingFile)).toBool())
+		{
+			flags |= FileTransferController::OverwriteExistingFiles;
+		}
+		if (arguments.value(argToString(Argument::OpenFileInApplication)).toBool())
+		{
+			flags |= FileTransferController::OpenFilesInApplication;
+		}
+		m_fileTransferController->setFlags(flags);
+
+		if (arguments.contains(argToString(Argument::DropTargetPoint)))
+		{
+			const QPoint pt = arguments.value(argToString(Argument::DropTargetPoint)).toPoint();
+			if (pt.x() >= 0 && pt.y() >= 0)
+			{
+				m_fileTransferController->setDropTarget(QUuid::createUuid(), pt);
+			}
+			else
+			{
+				m_fileTransferController->clearDropTarget();
+			}
+		}
+		else
+		{
+			m_fileTransferController->clearDropTarget();
 		}
 
 		return true;
@@ -905,6 +1056,14 @@ bool FileTransferPlugin::controlDistributeFilesFeature(Operation operation, cons
 
 	if (operation == Operation::Start)
 	{
+		if (arguments.contains(argToString(Argument::Files)))
+		{
+			if (controlDistributeFilesFeature(Operation::Initialize, arguments, computerControlInterfaces) == false)
+			{
+				return false;
+			}
+		}
+
 		if (m_fileTransferController)
 		{
 			m_fileTransferController->start();

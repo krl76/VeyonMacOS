@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QPoint>
 #include <QTimer>
 
 #include "ComputerControlInterface.h"
@@ -37,6 +38,8 @@ public:
 	}
 	void setFlags(Flags flags);
 	void setDestinationDirectory(const QString& destDir);
+	void setDropTarget(const QUuid& batchId, const QPoint& targetPoint);
+	void clearDropTarget();
 
 	void start();
 	void stop();
@@ -91,4 +94,7 @@ private:
 	QTimer m_processTimer;
 
 	QString m_destinationDirectory;
+	QUuid m_dropBatchId;
+	QPoint m_dropTargetPoint;
+	QStringList m_dropTopLevelItems;
 };

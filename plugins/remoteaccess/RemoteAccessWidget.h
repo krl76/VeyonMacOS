@@ -9,6 +9,12 @@
 #include "ComputerControlInterface.h"
 
 class QActionGroup;
+class QDragEnterEvent;
+class QDragLeaveEvent;
+class QDragMoveEvent;
+class QDropEvent;
+class QLabel;
+class QTimer;
 
 class VncView;
 class VncViewWidget;
@@ -99,14 +105,23 @@ protected:
 #endif
 	void leaveEvent(QEvent* event) override;
 	void resizeEvent(QResizeEvent* event) override;
+	void dragEnterEvent(QDragEnterEvent* event) override;
+	void dragMoveEvent(QDragMoveEvent* event) override;
+	void dragLeaveEvent(QDragLeaveEvent* event) override;
+	void dropEvent(QDropEvent* event) override;
 
 private:
 	void updateSize();
 	void updateRemoteAccessTitle();
+	void showDropToast(const QString& text, bool isError = false);
+	void positionDropToast();
 
 	ComputerControlInterface::Pointer m_computerControlInterface;
 	VncViewWidget* m_vncView;
 	RemoteAccessWidgetToolBar* m_toolBar;
+	QLabel* m_dropOverlay{nullptr};
+	QLabel* m_dropToast{nullptr};
+	QTimer* m_dropToastTimer{nullptr};
 
 	static constexpr int AppearDelay = 500;
 

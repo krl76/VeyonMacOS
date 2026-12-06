@@ -42,7 +42,10 @@ FileTransferController::~FileTransferController()
 
 
 
-static void expandLocalPaths(const QStringList& inputPaths, QStringList& outLocalFiles, QStringList& outRemoteNames)
+static void expandLocalPaths(const QStringList& inputPaths,
+							 QStringList& outLocalFiles,
+							 QStringList& outRemoteNames,
+							 QStringList* outTopLevelItems = nullptr)
 {
 	for (const auto& path : inputPaths)
 	{
@@ -55,6 +58,7 @@ static void expandLocalPaths(const QStringList& inputPaths, QStringList& outLoca
 		{
 			const QDir baseParent(fi.absolutePath());
 			QDirIterator it(fi.absoluteFilePath(), QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+			bool addedAny = false;
 			while (it.hasNext())
 			{
 				const QString filePath = it.next();
@@ -63,7 +67,12 @@ static void expandLocalPaths(const QStringList& inputPaths, QStringList& outLoca
 				{
 					outLocalFiles.append(filePath);
 					outRemoteNames.append(relPath);
+					addedAny = true;
 				}
+			}
+			if (addedAny && outTopLevelItems && outTopLevelItems->contains(fi.fileName()) == false)
+			{
+				outTopLevelItems->append(fi.fileName());
 			}
 		}
 		else
@@ -72,6 +81,10 @@ static void expandLocalPaths(const QStringList& inputPaths, QStringList& outLoca
 			{
 				outLocalFiles.append(path);
 				outRemoteNames.append(fi.fileName());
+				if (outTopLevelItems && outTopLevelItems->contains(fi.fileName()) == false)
+				{
+					outTopLevelItems->append(fi.fileName());
+				}
 			}
 		}
 	}
@@ -83,7 +96,8 @@ void FileTransferController::setFiles(const QStringList& files)
 {
 	m_files.clear();
 	m_remoteNames.clear();
-	expandLocalPaths(files, m_files, m_remoteNames);
+	m_dropTopLevelItems.clear();
+	expandLocalPaths(files, m_files, m_remoteNames, &m_dropTopLevelItems);
 	m_currentFileIndex = 0;
 	Q_EMIT filesChanged();
 }
@@ -92,7 +106,7 @@ void FileTransferController::setFiles(const QStringList& files)
 
 void FileTransferController::addFiles(const QStringList& files)
 {
-	expandLocalPaths(files, m_files, m_remoteNames);
+	expandLocalPaths(files, m_files, m_remoteNames, &m_dropTopLevelItems);
 	Q_EMIT filesChanged();
 }
 
@@ -147,6 +161,22 @@ void FileTransferController::setDestinationDirectory(const QString& destDir)
 
 
 
+void FileTransferController::setDropTarget(const QUuid& batchId, const QPoint& targetPoint)
+{
+	m_dropBatchId = batchId;
+	m_dropTargetPoint = targetPoint;
+}
+
+
+
+void FileTransferController::clearDropTarget()
+{
+	m_dropBatchId = QUuid();
+	m_dropTargetPoint = QPoint();
+}
+
+
+
 void FileTransferController::start()
 {
 	if (isRunning() == false && m_files.isEmpty() == false)
@@ -175,6 +205,8 @@ void FileTransferController::stop()
 
 		m_plugin->sendCancelMessage(m_currentTransferId, m_interfaces);
 	}
+
+	clearDropTarget();
 
 	Q_EMIT finished();
 }
@@ -236,7 +268,13 @@ void FileTransferController::process()
 
 		if (++m_currentFileIndex >= m_files.count())
 		{
-			if (m_flags.testFlag(OpenTransferFolder))
+			if (m_dropBatchId.isNull() == false)
+			{
+				m_plugin->sendFinishDropBatchMessage(m_dropBatchId, m_dropTargetPoint,
+													 m_dropTopLevelItems, m_interfaces);
+				clearDropTarget();
+			}
+			else if (m_flags.testFlag(OpenTransferFolder))
 			{
 				m_plugin->sendOpenTransferFolderMessage(m_interfaces);
 			}
@@ -329,9 +367,11 @@ bool FileTransferController::openFile()
 
 	// Sending folder subpaths in DestinationDirectory lets even unmodified upstream 4.11.6 clients
 	// create nested directories cleanly via ensurePathExists().
+	// When m_dropBatchId is set, updated Windows agents stage into %TEMP%\VeyonDrop\<batchId>\<subDir>
+	// and execute a real OS-level drop on FinishDropBatch.
 	m_plugin->sendStartMessage(m_currentTransferId, baseFileName,
 							   m_flags.testFlag(OverwriteExistingFiles), m_interfaces,
-							   effectiveDestDir);
+							   effectiveDestDir, m_dropBatchId, subDir);
 
 	return true;
 }
@@ -372,7 +412,8 @@ void FileTransferController::finishFile()
 		const auto [subDir, baseFileName] = splitRemotePath(remoteName);
 		Q_UNUSED(subDir)
 		m_plugin->sendFinishMessage(m_currentTransferId, baseFileName,
-									m_flags.testFlag(OpenFilesInApplication), m_interfaces);
+									m_flags.testFlag(OpenFilesInApplication), m_interfaces,
+									m_dropBatchId);
 
 		m_currentTransferId = QUuid();
 	}

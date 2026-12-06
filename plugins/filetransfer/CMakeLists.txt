@@ -35,5 +35,16 @@ build_veyon_plugin(filetransfer
 	ProgressItemDelegate.h
 	RemoteFileSystemWorker.cpp
 	RemoteFileSystemWorker.h
+	WindowsRemoteDrop.cpp
+	WindowsRemoteDrop.h
 	filetransfer.qrc
 	)
+
+set_source_files_properties(WindowsRemoteDrop.cpp PROPERTIES
+	SKIP_UNITY_BUILD_INCLUSION TRUE
+	SKIP_PRECOMPILE_HEADERS TRUE
+	)
+
+if(VEYON_BUILD_WINDOWS)
+	target_link_libraries(filetransfer PRIVATE -lole32 -loleaut32 -lshell32 -luuid)
+endif()

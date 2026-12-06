@@ -33,6 +33,7 @@ public:
 		FinishFileCollection,
 		RetryFileTransfer,
 		SkipFileTransfer,
+		FinishDropBatch,
 	};
 	Q_ENUM(FeatureCommand)
 
@@ -49,6 +50,10 @@ public:
 		FilePattern,
 		CollectRecursively,
 		DestinationDirectory,
+		DropBatchId,
+		DropTargetPoint,
+		DropTopLevelItems,
+		DropRelativeSubDir,
 	};
 	Q_ENUM(Argument)
 
@@ -116,11 +121,17 @@ public:
 
 	void sendStartMessage(QUuid transferId, const QString& fileName,
 						  bool overwriteExistingFile, const ComputerControlInterfaceList& interfaces,
-						  const QString& destinationDirectory = {});
+						  const QString& destinationDirectory = {},
+						  QUuid dropBatchId = {},
+						  const QString& dropRelativeSubDir = {});
 	void sendDataMessage(QUuid transferId, const QByteArray& data, const ComputerControlInterfaceList& interfaces);
 	void sendCancelMessage(QUuid transferId, const ComputerControlInterfaceList& interfaces);
 	void sendFinishMessage(QUuid transferId, const QString& fileName,
-						   bool openFileInApplication, const ComputerControlInterfaceList& interfaces);
+						   bool openFileInApplication, const ComputerControlInterfaceList& interfaces,
+						   QUuid dropBatchId = {});
+	void sendFinishDropBatchMessage(QUuid dropBatchId, const QPoint& targetPoint,
+									const QStringList& topLevelItems,
+									const ComputerControlInterfaceList& interfaces);
 	void sendOpenTransferFolderMessage(const ComputerControlInterfaceList& interfaces);
 	void sendStopWorkerMessage(const ComputerControlInterfaceList& interfaces);
 
@@ -178,6 +189,8 @@ private:
 	QFile m_currentFile{};
 	QString m_currentFileName{};
 	QUuid m_currentTransferId{};
+	QMap<QUuid, QString> m_dropBatchStagingDirs{};
+	bool m_recentDropCompleted{false};
 
 	FileCollectController* m_fileCollectController = nullptr;
 

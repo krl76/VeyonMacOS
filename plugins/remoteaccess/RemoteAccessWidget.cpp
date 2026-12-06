@@ -3,13 +3,22 @@
 
 #include <QActionGroup>
 #include <QBitmap>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QFileInfo>
+#include <QLabel>
 #include <QLayout>
 #include <QLocale>
 #include <QMenu>
+#include <QMimeData>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QScreen>
 #include <QShortcut>
+#include <QTimer>
+#include <QUrl>
 
 #include "BuiltinFeatures.h"
 #include "Computer.h"
@@ -34,6 +43,31 @@ const Feature::Uid DemoFeatureUid(QStringLiteral("6f4cd922-b63e-40bf-9451-536065
 const Feature::Uid RemoteViewFeatureUid(QStringLiteral("a18e545b-1321-4d4e-ac34-adc421c6e9c8"));
 const Feature::Uid RemoteControlFeatureUid(QStringLiteral("ca00ad68-1709-4abe-85e2-48dff6ccf8a2"));
 const Feature::Uid ScreenshotFeatureUid(QStringLiteral("d5ee3aac-2a87-4d05-b827-0c20344490bd"));
+const Feature::Uid DistributeFilesFeatureUid(QStringLiteral("4a70bd5a-fab2-4a4b-a92a-a1e81d2b75ed"));
+
+QStringList extractLocalDropPaths(const QMimeData* mimeData)
+{
+	QStringList paths;
+	if (mimeData == nullptr || mimeData->hasUrls() == false)
+	{
+		return paths;
+	}
+
+	const auto urls = mimeData->urls();
+	for (const auto& url : urls)
+	{
+		if (url.isLocalFile())
+		{
+			const QString localPath = url.toLocalFile();
+			if (localPath.isEmpty() == false && QFileInfo::exists(localPath))
+			{
+				paths.append(localPath);
+			}
+		}
+	}
+
+	return paths;
+}
 }
 
 
@@ -650,9 +684,37 @@ RemoteAccessWidget::RemoteAccessWidget(const ComputerControlInterface::Pointer& 
 
 	setWindowIcon(QPixmap(QStringLiteral(":/remoteaccess/kmag.png")));
 	setAttribute(Qt::WA_DeleteOnClose, true);
+	setAcceptDrops(true);
 
 	m_vncView->move(0, 0);
+	m_vncView->setAcceptDrops(false);
 	m_vncView->installEventFilter(this);
+
+	const bool isRu = (QLocale().language() == QLocale::Russian);
+	m_dropOverlay = new QLabel(
+		isRu ? QStringLiteral("Отпустите файлы или папки, чтобы отправить сюда")
+			 : tr("Drop files or folders here to send to this point"),
+		this);
+	m_dropOverlay->setAlignment(Qt::AlignCenter);
+	m_dropOverlay->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+	m_dropOverlay->setStyleSheet(QStringLiteral(
+		"QLabel {"
+		"  background-color: rgba(24, 118, 210, 88);"
+		"  border: 3px dashed rgba(255, 255, 255, 220);"
+		"  color: #ffffff;"
+		"  font-size: 16px;"
+		"  font-weight: 600;"
+		"}"));
+	m_dropOverlay->hide();
+
+	m_dropToast = new QLabel(this);
+	m_dropToast->setAlignment(Qt::AlignCenter);
+	m_dropToast->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+	m_dropToast->hide();
+
+	m_dropToastTimer = new QTimer(this);
+	m_dropToastTimer->setSingleShot(true);
+	connect(m_dropToastTimer, &QTimer::timeout, m_dropToast, &QWidget::hide);
 	connect(m_vncView, &VncViewWidget::mouseAtBorder, m_toolBar, &RemoteAccessWidgetToolBar::appear);
 	connect(m_vncView, &VncViewWidget::sizeHintChanged, this, &RemoteAccessWidget::updateSize);
 
@@ -807,7 +869,159 @@ void RemoteAccessWidget::updateLayout()
 		m_vncView->move(0, 0);
 		m_vncView->setFixedSize(size());
 	}
+	if (m_dropOverlay)
+	{
+		m_dropOverlay->setGeometry(m_vncView->geometry());
+	}
+	positionDropToast();
 	m_toolBar->raise();
+}
+
+
+
+void RemoteAccessWidget::dragEnterEvent(QDragEnterEvent* event)
+{
+	if (extractLocalDropPaths(event->mimeData()).isEmpty() == false)
+	{
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
+		if (m_dropOverlay)
+		{
+			m_dropOverlay->setGeometry(m_vncView->geometry());
+			m_dropOverlay->show();
+			m_dropOverlay->raise();
+			m_toolBar->raise();
+		}
+		return;
+	}
+
+	event->ignore();
+}
+
+
+
+void RemoteAccessWidget::dragMoveEvent(QDragMoveEvent* event)
+{
+	if (extractLocalDropPaths(event->mimeData()).isEmpty() == false)
+	{
+		event->setDropAction(Qt::CopyAction);
+		event->accept();
+		return;
+	}
+
+	event->ignore();
+}
+
+
+
+void RemoteAccessWidget::dragLeaveEvent(QDragLeaveEvent* event)
+{
+	if (m_dropOverlay)
+	{
+		m_dropOverlay->hide();
+	}
+
+	QWidget::dragLeaveEvent(event);
+}
+
+
+
+void RemoteAccessWidget::dropEvent(QDropEvent* event)
+{
+	if (m_dropOverlay)
+	{
+		m_dropOverlay->hide();
+	}
+
+	const QStringList paths = extractLocalDropPaths(event->mimeData());
+	if (paths.isEmpty() || m_computerControlInterface.isNull())
+	{
+		event->ignore();
+		return;
+	}
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+	const QPoint dropPos = event->position().toPoint();
+#else
+	const QPoint dropPos = event->pos();
+#endif
+	const QPoint posInVncView = m_vncView->mapFromParent(dropPos);
+
+	QPoint fbPos(-1, -1);
+	const QSize scaled = m_vncView->scaledSize();
+	const QRect vp = m_vncView->viewport();
+	const QSize effSize = m_vncView->effectiveFramebufferSize();
+	if (scaled.width() > 0 && scaled.height() > 0 && effSize.width() > 0 && effSize.height() > 0)
+	{
+		const int clampedX = qBound(0, posInVncView.x(), scaled.width() - 1);
+		const int clampedY = qBound(0, posInVncView.y(), scaled.height() - 1);
+		const int rawX = clampedX * effSize.width() / scaled.width() + vp.x();
+		const int rawY = clampedY * effSize.height() / scaled.height() + vp.y();
+		fbPos = QPoint(qMax(0, rawX), qMax(0, rawY));
+	}
+
+	QVariantMap args{
+		{QStringLiteral("files"), paths},
+		{QStringLiteral("destinationDirectory"), QStringLiteral("Desktop")},
+		{QStringLiteral("overwriteExistingFile"), true},
+	};
+	if (fbPos.x() >= 0 && fbPos.y() >= 0)
+	{
+		args.insert(QStringLiteral("dropTargetPoint"), fbPos);
+	}
+
+	const ComputerControlInterfaceList targets{m_computerControlInterface};
+	const bool isRu = (QLocale().language() == QLocale::Russian);
+
+	VeyonCore::featureManager().controlFeature(DistributeFilesFeatureUid,
+											   FeatureProviderInterface::Operation::Start,
+											   args, targets);
+	event->setDropAction(Qt::CopyAction);
+	event->accept();
+
+	const QString label = (paths.size() == 1)
+		? (isRu ? QStringLiteral("Отправка: %1").arg(QFileInfo(paths.constFirst()).fileName())
+				: tr("Sending: %1").arg(QFileInfo(paths.constFirst()).fileName()))
+		: (isRu ? QStringLiteral("Отправка объектов: %1").arg(paths.size())
+				: tr("Sending %1 items…").arg(paths.size()));
+	showDropToast(label, false);
+}
+
+
+
+void RemoteAccessWidget::showDropToast(const QString& text, bool isError)
+{
+	if (m_dropToast == nullptr || m_dropToastTimer == nullptr)
+	{
+		return;
+	}
+
+	m_dropToast->setStyleSheet(isError
+		? QStringLiteral("QLabel { background-color: rgba(183, 28, 28, 220); color: #ffffff; "
+						 "border-radius: 10px; padding: 8px 16px; font-size: 13px; font-weight: 600; }")
+		: QStringLiteral("QLabel { background-color: rgba(24, 24, 28, 215); color: #ffffff; "
+						 "border-radius: 10px; padding: 8px 16px; font-size: 13px; font-weight: 600; }"));
+	m_dropToast->setText(text);
+	m_dropToast->adjustSize();
+	positionDropToast();
+	m_dropToast->show();
+	m_dropToast->raise();
+	m_dropToastTimer->start(3000);
+}
+
+
+
+void RemoteAccessWidget::positionDropToast()
+{
+	if (m_dropToast == nullptr || m_vncView == nullptr)
+	{
+		return;
+	}
+
+	const QRect viewRect = m_vncView->geometry();
+	const int x = viewRect.x() + (viewRect.width() - m_dropToast->width()) / 2;
+	const int y = viewRect.bottom() - m_dropToast->height() - 24;
+	m_dropToast->move(qMax(12, x), qMax(viewRect.top() + 12, y));
 }
 
 
