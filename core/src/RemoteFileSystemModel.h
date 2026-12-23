@@ -53,6 +53,17 @@ public:
 		return m_showHidden;
 	}
 
+	void setMergeMode(bool enabled, const QString& primarySourceName = {});
+	bool mergeMode() const
+	{
+		return m_mergeMode;
+	}
+	void mergeDirectoryEntries(const QString& targetDirPath,
+							   const QList<RemoteFileSystem::Entry>& entries,
+							   const QString& sourceName);
+	void markPrimaryEntries(const QString& targetDirPath, const QString& sourceName);
+	QStringList sourcesForPath(const QString& path) const;
+
 	void refresh();
 	void refreshPath(const QString& path);
 
@@ -83,6 +94,8 @@ Q_SIGNALS:
 	void rootPathChanged(const QString& resolvedPath);
 	void loadingChanged(bool loading);
 	void errorOccurred(RemoteFileSystem::ErrorCode code, const QString& message);
+	void directoryRequested(const QString& path);
+	void primaryDirectoryLoaded(const QString& path);
 	void localUrlsDropped(const QList<QUrl>& urls, const QString& targetRemoteDir);
 	void remotePathsDropped(const QStringList& remotePaths, const QString& targetRemoteDir);
 
@@ -116,6 +129,9 @@ private:
 	QString m_rootPath;
 	bool m_directoriesOnly = false;
 	bool m_showHidden = false;
+	bool m_mergeMode = false;
+	QString m_primarySourceName;
+	QHash<QString, QStringList> m_entrySources;
 	QHash<QUuid, Node*> m_pendingNodes;
 	mutable QFileIconProvider m_iconProvider;
 };

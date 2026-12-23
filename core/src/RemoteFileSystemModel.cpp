@@ -39,6 +39,7 @@ void RemoteFileSystemModel::setRootPath(const QString& path)
 {
 	beginResetModel();
 	m_pendingNodes.clear();
+	m_entrySources.clear();
 	delete m_rootNode;
 	m_rootNode = new Node();
 	m_rootNode->entry.path = path;
@@ -47,6 +48,138 @@ void RemoteFileSystemModel::setRootPath(const QString& path)
 	endResetModel();
 
 	fetchNode(m_rootNode);
+}
+
+
+
+void RemoteFileSystemModel::setMergeMode(bool enabled, const QString& primarySourceName)
+{
+	const bool changed = (m_mergeMode != enabled || m_primarySourceName != primarySourceName);
+	m_mergeMode = enabled;
+	m_primarySourceName = primarySourceName;
+	if (changed && m_rootPath.isEmpty() == false)
+	{
+		refresh();
+	}
+}
+
+
+
+void RemoteFileSystemModel::markPrimaryEntries(const QString& targetDirPath, const QString& sourceName)
+{
+	if (sourceName.isEmpty())
+	{
+		return;
+	}
+	auto* node = findNodeByPath(m_rootNode, targetDirPath);
+	if (node == nullptr)
+	{
+		return;
+	}
+	for (auto* child : std::as_const(node->children))
+	{
+		auto& list = m_entrySources[child->entry.path.toLower()];
+		if (list.contains(sourceName) == false)
+		{
+			list.append(sourceName);
+		}
+	}
+	if (node->children.isEmpty() == false)
+	{
+		const QModelIndex parentIdx = indexForNode(node);
+		Q_EMIT dataChanged(index(0, SizeColumn, parentIdx), index(node->children.size() - 1, SizeColumn, parentIdx));
+	}
+}
+
+
+
+void RemoteFileSystemModel::mergeDirectoryEntries(const QString& targetDirPath,
+												  const QList<RemoteFileSystem::Entry>& entries,
+												  const QString& sourceName)
+{
+	if (m_rootNode == nullptr)
+	{
+		return;
+	}
+
+	Node* node = nullptr;
+	if (targetDirPath.compare(m_rootPath, Qt::CaseInsensitive) == 0 || targetDirPath.isEmpty())
+	{
+		node = m_rootNode;
+	}
+	else
+	{
+		node = findNodeByPath(m_rootNode, targetDirPath);
+	}
+	if (node == nullptr)
+	{
+		return;
+	}
+
+	const QModelIndex parentIdx = indexForNode(node);
+	QList<RemoteFileSystem::Entry> toInsert;
+
+	for (const auto& rawEntry : entries)
+	{
+		if (m_directoriesOnly && rawEntry.isNavigableFolder() == false)
+		{
+			continue;
+		}
+
+		bool exists = false;
+		for (int row = 0; row < node->children.size(); ++row)
+		{
+			auto* child = node->children.at(row);
+			if (child->entry.name.compare(rawEntry.name, Qt::CaseInsensitive) == 0)
+			{
+				exists = true;
+				if (sourceName.isEmpty() == false)
+				{
+					auto& srcs = m_entrySources[child->entry.path.toLower()];
+					if (srcs.contains(sourceName) == false)
+					{
+						srcs.append(sourceName);
+						const QModelIndex sizeIdx = index(row, SizeColumn, parentIdx);
+						Q_EMIT dataChanged(sizeIdx, sizeIdx);
+					}
+				}
+				break;
+			}
+		}
+
+		if (exists == false)
+		{
+			RemoteFileSystem::Entry normalized = rawEntry;
+			normalized.path = RemoteFileSystemClient::joinPath(node->entry.path, rawEntry.name);
+			toInsert.append(normalized);
+		}
+	}
+
+	if (toInsert.isEmpty() == false)
+	{
+		const int firstRow = node->children.size();
+		const int lastRow = firstRow + toInsert.size() - 1;
+		beginInsertRows(parentIdx, firstRow, lastRow);
+		for (const auto& entry : std::as_const(toInsert))
+		{
+			auto* child = new Node();
+			child->entry = entry;
+			child->parent = node;
+			node->children.append(child);
+			if (sourceName.isEmpty() == false)
+			{
+				m_entrySources[child->entry.path.toLower()].append(sourceName);
+			}
+		}
+		endInsertRows();
+	}
+}
+
+
+
+QStringList RemoteFileSystemModel::sourcesForPath(const QString& path) const
+{
+	return m_entrySources.value(path.toLower());
 }
 
 
@@ -223,7 +356,25 @@ QVariant RemoteFileSystemModel::data(const QModelIndex& index, int role) const
 		case NameColumn:
 			return e.name;
 		case SizeColumn:
-			return e.isNavigableFolder() ? QStringLiteral("--") : (e.isAppBundle ? tr("App") : formatSize(e.size));
+		{
+			const QString baseSize = e.isNavigableFolder()
+										 ? QStringLiteral("--")
+										 : (e.isAppBundle ? tr("App") : formatSize(e.size));
+			if (m_mergeMode)
+			{
+				const auto srcs = m_entrySources.value(e.path.toLower());
+				if (srcs.isEmpty() == false)
+				{
+					const bool isRu = (QLocale().language() == QLocale::Russian);
+					const QString badge = (srcs.size() == 1)
+											  ? srcs.constFirst()
+											  : (isRu ? QStringLiteral("%1 ПК").arg(srcs.size())
+													  : QStringLiteral("%1 PCs").arg(srcs.size()));
+					return e.isNavigableFolder() ? badge : QStringLiteral("%1 · %2").arg(baseSize, badge);
+				}
+			}
+			return baseSize;
+		}
 		case TypeColumn:
 			return typeDescription(e);
 		case ModifiedColumn:
@@ -250,7 +401,19 @@ QVariant RemoteFileSystemModel::data(const QModelIndex& index, int role) const
 		break;
 
 	case Qt::ToolTipRole:
+	{
+		if (m_mergeMode)
+		{
+			const auto srcs = m_entrySources.value(e.path.toLower());
+			if (srcs.isEmpty() == false)
+			{
+				const bool isRu = (QLocale().language() == QLocale::Russian);
+				return (isRu ? QStringLiteral("%1\nНа ПК: %2") : QStringLiteral("%1\nOn PCs: %2"))
+					.arg(e.path, srcs.join(QStringLiteral(", ")));
+			}
+		}
 		return e.path;
+	}
 
 	case PathRole:
 		return e.path;
@@ -554,6 +717,7 @@ void RemoteFileSystemModel::fetchNode(Node* node)
 
 	const auto reqId = m_client->requestListDirectory(node->entry.path, m_showHidden);
 	m_pendingNodes.insert(reqId, node);
+	Q_EMIT directoryRequested(node->entry.path);
 }
 
 
@@ -605,6 +769,14 @@ void RemoteFileSystemModel::onDirectoryListed(QUuid requestId, const QString& pa
 			child->entry = entry;
 			child->parent = node;
 			node->children.append(child);
+			if (m_mergeMode && m_primarySourceName.isEmpty() == false)
+			{
+				auto& srcs = m_entrySources[child->entry.path.toLower()];
+				if (srcs.contains(m_primarySourceName) == false)
+				{
+					srcs.append(m_primarySourceName);
+				}
+			}
 		}
 		endInsertRows();
 	}
@@ -613,6 +785,8 @@ void RemoteFileSystemModel::onDirectoryListed(QUuid requestId, const QString& pa
 	{
 		Q_EMIT loadingChanged(false);
 	}
+
+	Q_EMIT primaryDirectoryLoaded(path);
 
 	if (isRoot)
 	{
@@ -624,8 +798,6 @@ void RemoteFileSystemModel::onDirectoryListed(QUuid requestId, const QString& pa
 
 void RemoteFileSystemModel::onDirectoryListFailed(QUuid requestId, const QString& path, RemoteFileSystem::ErrorCode code, const QString& error)
 {
-	Q_UNUSED(path)
-
 	auto* node = m_pendingNodes.take(requestId);
 	if (node == nullptr)
 	{
@@ -638,6 +810,18 @@ void RemoteFileSystemModel::onDirectoryListFailed(QUuid requestId, const QString
 	if (m_pendingNodes.isEmpty())
 	{
 		Q_EMIT loadingChanged(false);
+	}
+
+	// In multi-PC merge mode, a folder may exist only on other PCs (not on the active one).
+	// Keep it silent so peer results still populate the merged view cleanly.
+	if (m_mergeMode)
+	{
+		Q_EMIT primaryDirectoryLoaded(path);
+		if (node == m_rootNode)
+		{
+			Q_EMIT rootPathChanged(path);
+		}
+		return;
 	}
 
 	Q_EMIT errorOccurred(code, error);

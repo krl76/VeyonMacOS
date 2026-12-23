@@ -82,6 +82,9 @@ private:
 	void showErrorBanner(const QString& message);
 	void hideErrorBanner();
 	void setTransferBusy(bool busy, const QString& label = {});
+	void ensurePeerClients();
+	void fetchPeersForDirectory(const QString& primaryDirPath);
+	void flushBufferedPeerEntries(const QString& primaryDirPath);
 	ComputerControlInterfaceList uploadTargetInterfaces() const;
 
 	FileTransferPlugin* m_plugin = nullptr;
@@ -92,6 +95,20 @@ private:
 	RemoteFileSystemModel* m_remoteModel = nullptr;
 	QSortFilterProxyModel* m_remoteProxy = nullptr;
 	RemoteFileSystem::StandardPaths m_remoteStdPaths;
+
+	struct BufferedPeerBatch
+	{
+		QString sourceName;
+		QList<RemoteFileSystem::Entry> entries;
+	};
+	QList<RemoteFileSystemClient*> m_peerClients;
+	QHash<RemoteFileSystemClient*, ComputerControlInterface::Pointer> m_peerInterfaces;
+	QHash<RemoteFileSystemClient*, RemoteFileSystem::StandardPaths> m_peerStdPaths;
+	QHash<RemoteFileSystemClient*, QStringList> m_peerQueuedRelativeDirs;
+	QHash<QUuid, QString> m_peerRequestTargetDir;
+	QHash<QString, QList<BufferedPeerBatch>> m_bufferedPeerEntries;
+	QSet<QString> m_primaryLoadedDirs;
+	QHash<QString, QList<ComputerControlInterface::Pointer>> m_mergedEntryPeers;
 
 	QFileSystemModel* m_localModel = nullptr;
 	QString m_localCurrentPath;

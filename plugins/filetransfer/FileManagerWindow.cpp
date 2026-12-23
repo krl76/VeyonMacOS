@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Veyon Community
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <functional>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -134,6 +136,18 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 		hideErrorBanner();
 		updateRemoteBreadcrumbs(resolvedPath);
 		m_statusLabel->setText(fmText("Удалённая папка: ", tr("Remote: ")) + resolvedPath);
+	});
+
+	connect(m_remoteModel, &RemoteFileSystemModel::directoryRequested, this, [this](const QString& path) {
+		if (m_downloadFromAllCheck && m_downloadFromAllCheck->isChecked() && m_interfaces.size() > 1)
+		{
+			fetchPeersForDirectory(path);
+		}
+	});
+
+	connect(m_remoteModel, &RemoteFileSystemModel::primaryDirectoryLoaded, this, [this](const QString& path) {
+		m_primaryLoadedDirs.insert(path.toLower());
+		flushBufferedPeerEntries(path);
 	});
 
 	connect(m_remoteModel, &RemoteFileSystemModel::loadingChanged, this, [this](bool loading) {
@@ -495,7 +509,19 @@ void FileManagerWindow::setupUi()
 		m_groupByComputerCheck->setToolTip(
 			fmText("Если включено — каждый ПК сохраняется в свою подпапку по имени компьютера. Если выключено — всё сливается в одну папку.",
 				   tr("When enabled, each PC is saved into its own subfolder named after the computer. When unchecked, files are merged into one folder.")));
-		connect(m_downloadFromAllCheck, &QCheckBox::toggled, m_groupByComputerCheck, &QWidget::setEnabled);
+		connect(m_downloadFromAllCheck, &QCheckBox::toggled, this, [this](bool checked) {
+			m_groupByComputerCheck->setEnabled(checked);
+			m_bufferedPeerEntries.clear();
+			m_primaryLoadedDirs.clear();
+			m_mergedEntryPeers.clear();
+			m_peerRequestTargetDir.clear();
+			if (checked)
+			{
+				ensurePeerClients();
+			}
+			const QString primaryName = m_activeInterface ? m_activeInterface->computer().displayName() : QString{};
+			m_remoteModel->setMergeMode(checked, primaryName);
+		});
 		multiLayout->addWidget(m_groupByComputerCheck);
 
 		multiLayout->addStretch(1);
@@ -554,8 +580,9 @@ void FileManagerWindow::setupUi()
 	localSplitter->setHandleWidth(5);
 	localSplitter->setChildrenCollapsible(false);
 	m_localSidebar = new QListWidget(localSplitter);
-	m_localSidebar->setMinimumWidth(135);
-	m_localSidebar->setMaximumWidth(175);
+	m_localSidebar->setMinimumWidth(155);
+	m_localSidebar->setMaximumWidth(195);
+	m_localSidebar->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_localSidebar->setIconSize(QSize(16, 16));
 	m_localSidebar->setSpacing(1);
 	connect(m_localSidebar, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
@@ -600,7 +627,7 @@ void FileManagerWindow::setupUi()
 	localSplitter->addWidget(m_localTreeView);
 	localSplitter->setStretchFactor(0, 0);
 	localSplitter->setStretchFactor(1, 1);
-	localSplitter->setSizes({148, 540});
+	localSplitter->setSizes({168, 520});
 	localLayout->addWidget(localSplitter, 1);
 
 	// --- RIGHT PANE (REMOTE) ---
@@ -661,8 +688,9 @@ void FileManagerWindow::setupUi()
 	remoteSplitter->setHandleWidth(5);
 	remoteSplitter->setChildrenCollapsible(false);
 	m_remoteSidebar = new QListWidget(remoteSplitter);
-	m_remoteSidebar->setMinimumWidth(135);
-	m_remoteSidebar->setMaximumWidth(175);
+	m_remoteSidebar->setMinimumWidth(155);
+	m_remoteSidebar->setMaximumWidth(195);
+	m_remoteSidebar->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_remoteSidebar->setIconSize(QSize(16, 16));
 	m_remoteSidebar->setSpacing(1);
 	connect(m_remoteSidebar, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
@@ -704,7 +732,7 @@ void FileManagerWindow::setupUi()
 	remoteSplitter->addWidget(m_remoteTreeView);
 	remoteSplitter->setStretchFactor(0, 0);
 	remoteSplitter->setStretchFactor(1, 1);
-	remoteSplitter->setSizes({148, 540});
+	remoteSplitter->setSizes({168, 520});
 	remoteLayout->addWidget(remoteSplitter, 1);
 
 	m_mainSplitter->addWidget(m_localPane);
@@ -766,6 +794,15 @@ void FileManagerWindow::connectToComputer(int index)
 
 	m_activeInterface = m_interfaces.at(index);
 	setWindowTitle(fmText("Файловый менеджер — ", tr("File manager — ")) + m_activeInterface->computer().displayName());
+
+	m_bufferedPeerEntries.clear();
+	m_primaryLoadedDirs.clear();
+	m_mergedEntryPeers.clear();
+	m_peerRequestTargetDir.clear();
+	if (m_downloadFromAllCheck && m_downloadFromAllCheck->isChecked())
+	{
+		m_remoteModel->setMergeMode(true, m_activeInterface->computer().displayName());
+	}
 
 	m_remoteClient->setComputerControlInterface(m_activeInterface);
 	m_remoteClient->requestStandardPaths();
@@ -1196,12 +1233,25 @@ void FileManagerWindow::startNextDownloadJob()
 	ComputerControlInterfaceList targets;
 	if (downloadFromAll)
 	{
-		for (const auto& cci : std::as_const(m_interfaces))
+		// When we know exactly which PCs contain this merged folder, only download from those PCs
+		// so laptops without that folder don't produce empty directories or errors.
+		const auto knownPeers = m_mergedEntryPeers.value(job.sourceDir.toLower());
+		if (knownPeers.isEmpty() == false)
 		{
-			if (cci && cci->state() == ComputerControlInterface::State::Connected &&
-				cci->userLoginName().isEmpty() == false)
+			for (const auto& cci : knownPeers)
 			{
 				targets.append(cci);
+			}
+		}
+		else
+		{
+			for (const auto& cci : std::as_const(m_interfaces))
+			{
+				if (cci && cci->state() == ComputerControlInterface::State::Connected &&
+					cci->userLoginName().isEmpty() == false)
+				{
+					targets.append(cci);
+				}
 			}
 		}
 	}
@@ -1514,4 +1564,182 @@ void FileManagerWindow::setTransferBusy(bool busy, const QString& label)
 	}
 	m_uploadBtn->setEnabled(busy == false);
 	m_downloadBtn->setEnabled(busy == false);
+}
+
+
+
+void FileManagerWindow::ensurePeerClients()
+{
+	if (m_peerClients.isEmpty() == false)
+	{
+		return;
+	}
+
+	for (const auto& cci : std::as_const(m_interfaces))
+	{
+		if (cci.isNull() || cci->state() != ComputerControlInterface::State::Connected)
+		{
+			continue;
+		}
+
+		auto* client = new RemoteFileSystemClient(cci, this);
+		m_peerClients.append(client);
+		m_peerInterfaces.insert(client, cci);
+
+		connect(client, &RemoteFileSystemClient::standardPathsReceived,
+				this, [this, client](QUuid, const RemoteFileSystem::StandardPaths& paths) {
+					m_peerStdPaths.insert(client, paths);
+					const auto queued = m_peerQueuedRelativeDirs.take(client);
+					for (const auto& primaryDir : queued)
+					{
+						const QString rel = RemoteFileSystemClient::normalizePathRelativeToHome(primaryDir, m_remoteStdPaths);
+						const QString peerPath = rel.isEmpty()
+													 ? paths.home
+													 : RemoteFileSystemClient::joinPath(paths.home, rel);
+						const auto reqId = client->requestListDirectory(peerPath, m_remoteModel->showHidden());
+						m_peerRequestTargetDir.insert(reqId, primaryDir);
+					}
+				});
+
+		connect(client, &RemoteFileSystemClient::directoryListed,
+				this, [this, client](QUuid reqId, const QString&, const QList<RemoteFileSystem::Entry>& entries) {
+					const QString primaryDir = m_peerRequestTargetDir.take(reqId);
+					if (primaryDir.isEmpty())
+					{
+						return;
+					}
+					const auto cci = m_peerInterfaces.value(client);
+					if (cci.isNull())
+					{
+						return;
+					}
+					const QString pcName = cci->computer().displayName();
+					for (const auto& entry : entries)
+					{
+						const QString key = RemoteFileSystemClient::joinPath(primaryDir, entry.name).toLower();
+						auto& peers = m_mergedEntryPeers[key];
+						if (peers.contains(cci) == false)
+						{
+							peers.append(cci);
+						}
+					}
+
+					const QString dirKey = primaryDir.toLower();
+					if (m_primaryLoadedDirs.contains(dirKey))
+					{
+						m_remoteModel->mergeDirectoryEntries(primaryDir, entries, pcName);
+					}
+					else
+					{
+						m_bufferedPeerEntries[dirKey].append(BufferedPeerBatch{pcName, entries});
+					}
+				});
+
+		connect(client, &RemoteFileSystemClient::directoryListFailed,
+				this, [this](QUuid reqId, const QString&, RemoteFileSystem::ErrorCode, const QString&) {
+					m_peerRequestTargetDir.remove(reqId);
+				});
+
+		client->requestStandardPaths();
+	}
+}
+
+
+
+void FileManagerWindow::fetchPeersForDirectory(const QString& primaryDirPath)
+{
+	if (primaryDirPath.isEmpty() || primaryDirPath == RemoteFileSystem::virtualDrivesPath())
+	{
+		return;
+	}
+
+	ensurePeerClients();
+
+	const QString rel = RemoteFileSystemClient::normalizePathRelativeToHome(primaryDirPath, m_remoteStdPaths);
+	for (auto* client : std::as_const(m_peerClients))
+	{
+		const auto cci = m_peerInterfaces.value(client);
+		if (cci.isNull() || cci == m_activeInterface)
+		{
+			continue;
+		}
+		if (m_peerStdPaths.contains(client) == false)
+		{
+			m_peerQueuedRelativeDirs[client].append(primaryDirPath);
+			continue;
+		}
+		const auto& peerPaths = m_peerStdPaths[client];
+		const QString peerTarget = rel.isEmpty()
+									   ? peerPaths.home
+									   : RemoteFileSystemClient::joinPath(peerPaths.home, rel);
+		const auto reqId = client->requestListDirectory(peerTarget, m_remoteModel->showHidden());
+		m_peerRequestTargetDir.insert(reqId, primaryDirPath);
+	}
+}
+
+
+
+void FileManagerWindow::flushBufferedPeerEntries(const QString& primaryDirPath)
+{
+	const QString dirKey = primaryDirPath.toLower();
+	if (m_activeInterface)
+	{
+		const QString pcName = m_activeInterface->computer().displayName();
+		m_remoteModel->markPrimaryEntries(primaryDirPath, pcName);
+
+		std::function<void(const QModelIndex&)> recordChildren = [&](const QModelIndex& parent) {
+			const int count = m_remoteModel->rowCount(parent);
+			for (int r = 0; r < count; ++r)
+			{
+				const auto idx = m_remoteModel->index(r, 0, parent);
+				const auto e = m_remoteModel->entryForIndex(idx);
+				if (e.path.isEmpty() == false)
+				{
+					auto& peers = m_mergedEntryPeers[e.path.toLower()];
+					if (peers.contains(m_activeInterface) == false)
+					{
+						peers.append(m_activeInterface);
+					}
+				}
+			}
+		};
+		if (primaryDirPath.compare(m_remoteModel->rootPath(), Qt::CaseInsensitive) == 0)
+		{
+			recordChildren({});
+		}
+		else
+		{
+			std::function<QModelIndex(const QModelIndex&)> findIdx = [&](const QModelIndex& parent) -> QModelIndex {
+				for (int r = 0; r < m_remoteModel->rowCount(parent); ++r)
+				{
+					const auto idx = m_remoteModel->index(r, 0, parent);
+					const auto e = m_remoteModel->entryForIndex(idx);
+					if (e.path.compare(primaryDirPath, Qt::CaseInsensitive) == 0)
+					{
+						return idx;
+					}
+					if (e.isDir && m_remoteModel->hasChildren(idx))
+					{
+						const auto sub = findIdx(idx);
+						if (sub.isValid())
+						{
+							return sub;
+						}
+					}
+				}
+				return {};
+			};
+			const auto found = findIdx({});
+			if (found.isValid())
+			{
+				recordChildren(found);
+			}
+		}
+	}
+
+	const auto batches = m_bufferedPeerEntries.take(dirKey);
+	for (const auto& batch : batches)
+	{
+		m_remoteModel->mergeDirectoryEntries(primaryDirPath, batch.entries, batch.sourceName);
+	}
 }
