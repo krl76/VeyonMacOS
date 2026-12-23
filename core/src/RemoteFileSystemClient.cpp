@@ -265,9 +265,12 @@ QList<QPair<QString, QString>> RemoteFileSystemClient::breadcrumbSegments(const 
 		return segments;
 	}
 
+	const bool isRu = (QLocale().language() == QLocale::Russian);
+	const QString thisPcLabel = isRu ? QStringLiteral("Этот компьютер") : tr("This PC");
+
 	if (remotePath == RemoteFileSystem::virtualDrivesPath())
 	{
-		segments.append({tr("This PC"), RemoteFileSystem::virtualDrivesPath()});
+		segments.append({thisPcLabel, RemoteFileSystem::virtualDrivesPath()});
 		return segments;
 	}
 
@@ -276,7 +279,7 @@ QList<QPair<QString, QString>> RemoteFileSystemClient::breadcrumbSegments(const 
 
 	if (isWinPath)
 	{
-		segments.append({tr("This PC"), RemoteFileSystem::virtualDrivesPath()});
+		segments.append({thisPcLabel, RemoteFileSystem::virtualDrivesPath()});
 		const QStringList parts = norm.split(QLatin1Char('/'), Qt::SkipEmptyParts);
 		QString accum;
 		for (int i = 0; i < parts.size(); ++i)

@@ -277,16 +277,17 @@ QVariant RemoteFileSystemModel::headerData(int section, Qt::Orientation orientat
 {
 	if (orientation == Qt::Horizontal && role == Qt::DisplayRole)
 	{
+		const bool isRu = (QLocale().language() == QLocale::Russian);
 		switch (section)
 		{
 		case NameColumn:
-			return tr("Name");
+			return isRu ? QStringLiteral("Имя") : tr("Name");
 		case SizeColumn:
-			return tr("Size");
+			return isRu ? QStringLiteral("Размер") : tr("Size");
 		case TypeColumn:
-			return tr("Kind");
+			return isRu ? QStringLiteral("Тип") : tr("Kind");
 		case ModifiedColumn:
-			return tr("Date Modified");
+			return isRu ? QStringLiteral("Изменён") : tr("Date Modified");
 		default:
 			break;
 		}
@@ -670,14 +671,19 @@ QString RemoteFileSystemModel::formatSize(qint64 bytes)
 
 QString RemoteFileSystemModel::typeDescription(const RemoteFileSystem::Entry& entry)
 {
+	const bool isRu = (QLocale().language() == QLocale::Russian);
 	if (entry.isAppBundle)
 	{
-		return tr("Application");
+		return isRu ? QStringLiteral("Программа") : tr("Application");
 	}
 	if (entry.isDir)
 	{
-		return tr("Folder");
+		return isRu ? QStringLiteral("Папка") : tr("Folder");
 	}
 	const auto suffix = QFileInfo(entry.name).suffix().toUpper();
-	return suffix.isEmpty() ? tr("File") : tr("%1 File").arg(suffix);
+	if (suffix.isEmpty())
+	{
+		return isRu ? QStringLiteral("Файл") : tr("File");
+	}
+	return isRu ? QStringLiteral("Файл %1").arg(suffix) : tr("%1 File").arg(suffix);
 }

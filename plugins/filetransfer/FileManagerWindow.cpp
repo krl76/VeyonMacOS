@@ -45,6 +45,18 @@
 #include "RemoteFileSystemModel.h"
 #include "VeyonCore.h"
 
+namespace {
+bool fmIsRu()
+{
+	return QLocale().language() == QLocale::Russian;
+}
+
+QString fmText(const char* ru, const QString& en)
+{
+	return fmIsRu() ? QString::fromUtf8(ru) : en;
+}
+}
+
 FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 									 const ComputerControlInterfaceList& interfaces,
 									 QWidget* parent) :
@@ -63,9 +75,14 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 	m_localModel->setRootPath(QDir::rootPath());
 	m_localModel->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::AllDirs);
 	m_localTreeView->setModel(m_localModel);
-	m_localTreeView->setColumnWidth(0, 260);
-	m_localTreeView->setColumnWidth(1, 80);
-	m_localTreeView->setColumnWidth(2, 90);
+	m_localTreeView->setColumnHidden(2, true); // Hide verbose "Kind" column to keep Name/Size/Date crisp
+	m_localTreeView->header()->setStretchLastSection(false);
+	m_localTreeView->header()->setMinimumSectionSize(64);
+	m_localTreeView->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+	m_localTreeView->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+	m_localTreeView->header()->setSectionResizeMode(3, QHeaderView::Fixed);
+	m_localTreeView->setColumnWidth(1, 86);
+	m_localTreeView->setColumnWidth(3, 132);
 	updateLocalSidebar();
 	navigateLocal(QDir::homePath());
 
@@ -75,9 +92,14 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 	m_remoteProxy->setFilterKeyColumn(RemoteFileSystemModel::NameColumn);
 	m_remoteProxy->setRecursiveFilteringEnabled(true);
 	m_remoteTreeView->setModel(m_remoteProxy);
-	m_remoteTreeView->setColumnWidth(RemoteFileSystemModel::NameColumn, 260);
-	m_remoteTreeView->setColumnWidth(RemoteFileSystemModel::SizeColumn, 80);
-	m_remoteTreeView->setColumnWidth(RemoteFileSystemModel::TypeColumn, 95);
+	m_remoteTreeView->setColumnHidden(RemoteFileSystemModel::TypeColumn, true);
+	m_remoteTreeView->header()->setStretchLastSection(false);
+	m_remoteTreeView->header()->setMinimumSectionSize(64);
+	m_remoteTreeView->header()->setSectionResizeMode(RemoteFileSystemModel::NameColumn, QHeaderView::Stretch);
+	m_remoteTreeView->header()->setSectionResizeMode(RemoteFileSystemModel::SizeColumn, QHeaderView::Fixed);
+	m_remoteTreeView->header()->setSectionResizeMode(RemoteFileSystemModel::ModifiedColumn, QHeaderView::Fixed);
+	m_remoteTreeView->setColumnWidth(RemoteFileSystemModel::SizeColumn, 86);
+	m_remoteTreeView->setColumnWidth(RemoteFileSystemModel::ModifiedColumn, 132);
 
 	// Wire remote client signals
 	connect(m_remoteClient, &RemoteFileSystemClient::standardPathsReceived,
@@ -96,7 +118,7 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 				Q_UNUSED(path)
 				if (success == false)
 				{
-					showErrorBanner(error.isEmpty() ? tr("Remote operation failed.") : error);
+					showErrorBanner(error.isEmpty() ? fmText("Не удалось выполнить операцию на удалённом ПК.", tr("Remote operation failed.")) : error);
 					return;
 				}
 				hideErrorBanner();
@@ -111,13 +133,13 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 	connect(m_remoteModel, &RemoteFileSystemModel::rootPathChanged, this, [this](const QString& resolvedPath) {
 		hideErrorBanner();
 		updateRemoteBreadcrumbs(resolvedPath);
-		m_statusLabel->setText(tr("Remote: %1").arg(resolvedPath));
+		m_statusLabel->setText(fmText("Удалённая папка: ", tr("Remote: ")) + resolvedPath);
 	});
 
 	connect(m_remoteModel, &RemoteFileSystemModel::loadingChanged, this, [this](bool loading) {
 		if (loading)
 		{
-			m_statusLabel->setText(tr("Loading remote folder..."));
+			m_statusLabel->setText(fmText("Загрузка содержимого папки…", tr("Loading remote folder...")));
 		}
 	});
 
@@ -170,7 +192,7 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 			if (m_transferActive)
 			{
 				setTransferBusy(false);
-				m_statusLabel->setText(tr("Upload finished."));
+				m_statusLabel->setText(fmText("Загрузка на удалённый ПК завершена.", tr("Upload finished.")));
 				if (m_lastUploadRemoteDir.isEmpty() == false)
 				{
 					m_remoteModel->refreshPath(m_lastUploadRemoteDir);
@@ -212,12 +234,12 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 				m_downloadJobIndex = 0;
 				m_downloadJobTotal = 0;
 				setTransferBusy(false);
-				m_statusLabel->setText(tr("Download finished."));
+				m_statusLabel->setText(fmText("Скачивание завершено.", tr("Download finished.")));
 			}
 			else if (m_transferActive)
 			{
 				setTransferBusy(false);
-				m_statusLabel->setText(tr("Download finished."));
+				m_statusLabel->setText(fmText("Скачивание завершено.", tr("Download finished.")));
 			}
 		});
 	}
@@ -244,11 +266,14 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 	}
 	else
 	{
-		showErrorBanner(tr("No connected remote computers available."));
+		showErrorBanner(fmText("Нет подключённых удалённых компьютеров.", tr("No connected remote computers available.")));
 	}
 
 	const auto avail = screen()->availableSize();
-	resize(qMin(1280, avail.width() * 4 / 5), qMin(760, avail.height() * 4 / 5));
+	setMinimumSize(980, 560);
+	resize(qMin(1440, avail.width() * 9 / 10), qMin(840, avail.height() * 85 / 100));
+	const int half = width() / 2;
+	m_mainSplitter->setSizes({half, half});
 }
 
 
@@ -318,24 +343,52 @@ bool FileManagerWindow::eventFilter(QObject* watched, QEvent* event)
 
 void FileManagerWindow::setupUi()
 {
-	setWindowTitle(tr("File manager"));
-	const QString darkSuffix = VeyonCore::useDarkMode() ? QStringLiteral("-dark") : QString();
+	setWindowTitle(fmText("Файловый менеджер", tr("File manager")));
+	const bool isDark = VeyonCore::useDarkMode();
+	const QString darkSuffix = isDark ? QStringLiteral("-dark") : QString();
 	setWindowIcon(QIcon(QStringLiteral(":/core/document-open%1.png").arg(darkSuffix)));
+
+	setStyleSheet(isDark
+		? QStringLiteral(
+			"QSplitter::handle { background-color: rgba(255, 255, 255, 0.08); border-radius: 2px; }"
+			"QSplitter::handle:hover { background-color: rgba(100, 170, 255, 0.45); }"
+			"QListWidget { border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 8px; padding: 4px; }"
+			"QListWidget::item { padding: 5px 8px; border-radius: 5px; }"
+			"QListWidget::item:selected { background-color: rgba(64, 140, 255, 0.35); }"
+			"QTreeView { border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 8px; }"
+			"QTreeView::item { padding: 3px 4px; }"
+			"QLineEdit { border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; padding: 4px 8px; }"
+			"QToolButton { padding: 4px 9px; border-radius: 6px; }"
+			"QToolButton:hover { background-color: rgba(255, 255, 255, 0.10); }"
+			"QWidget#fmPathBar { background-color: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 6px; }")
+		: QStringLiteral(
+			"QSplitter::handle { background-color: rgba(0, 0, 0, 0.08); border-radius: 2px; }"
+			"QSplitter::handle:hover { background-color: rgba(0, 110, 230, 0.35); }"
+			"QListWidget { border: 1px solid rgba(0, 0, 0, 0.10); border-radius: 8px; padding: 4px; }"
+			"QListWidget::item { padding: 5px 8px; border-radius: 5px; }"
+			"QListWidget::item:selected { background-color: rgba(0, 110, 230, 0.16); color: palette(text); }"
+			"QTreeView { border: 1px solid rgba(0, 0, 0, 0.10); border-radius: 8px; }"
+			"QTreeView::item { padding: 3px 4px; }"
+			"QLineEdit { border: 1px solid rgba(0, 0, 0, 0.15); border-radius: 6px; padding: 4px 8px; }"
+			"QToolButton { padding: 4px 9px; border-radius: 6px; }"
+			"QToolButton:hover { background-color: rgba(0, 0, 0, 0.07); }"
+			"QWidget#fmPathBar { background-color: rgba(0, 0, 0, 0.03); border: 1px solid rgba(0, 0, 0, 0.10); border-radius: 6px; }"));
 
 	auto* central = new QWidget(this);
 	auto* rootLayout = new QVBoxLayout(central);
-	rootLayout->setContentsMargins(10, 8, 10, 8);
-	rootLayout->setSpacing(8);
+	rootLayout->setContentsMargins(14, 10, 14, 10);
+	rootLayout->setSpacing(10);
 	setCentralWidget(central);
 
 	// Top action bar
 	auto* topBar = new QHBoxLayout();
-	topBar->setSpacing(6);
+	topBar->setSpacing(8);
 
 	if (m_interfaces.size() > 1)
 	{
-		topBar->addWidget(new QLabel(tr("Computer:"), central));
+		topBar->addWidget(new QLabel(fmText("ПК:", tr("Computer:")), central));
 		m_computerCombo = new QComboBox(central);
+		m_computerCombo->setMinimumWidth(180);
 		for (const auto& cci : m_interfaces)
 		{
 			QString label = cci->computer().displayName();
@@ -349,31 +402,38 @@ void FileManagerWindow::setupUi()
 				this, &FileManagerWindow::connectToComputer);
 		topBar->addWidget(m_computerCombo);
 
-		m_applyToAllCheck = new QCheckBox(tr("Upload to all %1 selected computers").arg(m_interfaces.size()), central);
-		m_applyToAllCheck->setToolTip(tr("When enabled, files dropped or uploaded are sent to all selected computers using a Home-relative path."));
+		m_applyToAllCheck = new QCheckBox(
+			fmIsRu() ? QStringLiteral("Загружать на все %1 ПК").arg(m_interfaces.size())
+					 : tr("Upload to all %1 selected computers").arg(m_interfaces.size()),
+			central);
+		m_applyToAllCheck->setToolTip(
+			fmText("Если включено, файлы и папки при загрузке отправляются сразу на все выбранные компьютеры (путь относительно домашней папки).",
+				   tr("When enabled, files dropped or uploaded are sent to all selected computers using a Home-relative path.")));
 		topBar->addWidget(m_applyToAllCheck);
 	}
 
 	topBar->addStretch(1);
 
 	m_uploadBtn = new QToolButton(central);
-	m_uploadBtn->setText(tr("Upload →"));
+	m_uploadBtn->setText(fmText("Загрузить →", tr("Upload →")));
 	m_uploadBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	m_uploadBtn->setIcon(QIcon(QStringLiteral(":/filetransfer/distribute-files%1.png").arg(darkSuffix)));
-	m_uploadBtn->setToolTip(tr("Upload selected local files or folders to the current remote folder"));
+	m_uploadBtn->setToolTip(fmText("Загрузить выбранные локальные файлы или папки в текущую удалённую папку",
+								   tr("Upload selected local files or folders to the current remote folder")));
 	connect(m_uploadBtn, &QToolButton::clicked, this, &FileManagerWindow::uploadSelectedLocal);
 	topBar->addWidget(m_uploadBtn);
 
 	m_downloadBtn = new QToolButton(central);
-	m_downloadBtn->setText(tr("← Download"));
+	m_downloadBtn->setText(fmText("← Скачать", tr("← Download")));
 	m_downloadBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	m_downloadBtn->setIcon(QIcon(QStringLiteral(":/filetransfer/collect-files.png")));
-	m_downloadBtn->setToolTip(tr("Download selected remote files to the current local folder"));
+	m_downloadBtn->setToolTip(fmText("Скачать выбранные удалённые файлы или папки в текущую папку на Mac",
+									 tr("Download selected remote files to the current local folder")));
 	connect(m_downloadBtn, &QToolButton::clicked, this, &FileManagerWindow::downloadSelectedRemote);
 	topBar->addWidget(m_downloadBtn);
 
 	m_newFolderBtn = new QToolButton(central);
-	m_newFolderBtn->setText(tr("New folder"));
+	m_newFolderBtn->setText(fmText("Новая папка", tr("New folder")));
 	m_newFolderBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	m_newFolderBtn->setIcon(QIcon(QStringLiteral(":/core/list-add.png")));
 	connect(m_newFolderBtn, &QToolButton::clicked, this, &FileManagerWindow::createRemoteFolder);
@@ -381,13 +441,13 @@ void FileManagerWindow::setupUi()
 
 	m_refreshBtn = new QToolButton(central);
 	m_refreshBtn->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-	m_refreshBtn->setToolTip(tr("Refresh remote folder"));
+	m_refreshBtn->setToolTip(fmText("Обновить удалённую папку", tr("Refresh remote folder")));
 	connect(m_refreshBtn, &QToolButton::clicked, this, [this]() {
 		m_remoteModel->refresh();
 	});
 	topBar->addWidget(m_refreshBtn);
 
-	m_showHiddenCheck = new QCheckBox(tr("Hidden"), central);
+	m_showHiddenCheck = new QCheckBox(fmText("Скрытые файлы", tr("Show hidden")), central);
 	connect(m_showHiddenCheck, &QCheckBox::toggled, this, [this](bool checked) {
 		m_remoteModel->setShowHidden(checked);
 		auto filters = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::AllDirs;
@@ -400,10 +460,11 @@ void FileManagerWindow::setupUi()
 	topBar->addWidget(m_showHiddenCheck);
 
 	m_toggleLocalPaneBtn = new QToolButton(central);
-	m_toggleLocalPaneBtn->setText(tr("Local pane"));
+	m_toggleLocalPaneBtn->setText(fmText("Мой Mac", tr("Local pane")));
 	m_toggleLocalPaneBtn->setCheckable(true);
 	m_toggleLocalPaneBtn->setChecked(true);
-	m_toggleLocalPaneBtn->setToolTip(tr("Show or hide the local Mac pane (you can always drag & drop directly from Finder)"));
+	m_toggleLocalPaneBtn->setToolTip(fmText("Показать или скрыть панель локального компьютера (можно перетаскивать файлы прямо из Finder)",
+											tr("Show or hide the local Mac pane (you can always drag & drop directly from Finder)")));
 	connect(m_toggleLocalPaneBtn, &QToolButton::toggled, this, [this](bool visible) {
 		m_localPane->setVisible(visible);
 	});
@@ -422,27 +483,34 @@ void FileManagerWindow::setupUi()
 
 	// Main dual-pane splitter
 	m_mainSplitter = new QSplitter(Qt::Horizontal, central);
+	m_mainSplitter->setHandleWidth(6);
+	m_mainSplitter->setChildrenCollapsible(false);
 
 	// --- LEFT PANE (LOCAL) ---
 	m_localPane = new QWidget(m_mainSplitter);
 	auto* localLayout = new QVBoxLayout(m_localPane);
-	localLayout->setContentsMargins(0, 0, 4, 0);
+	localLayout->setContentsMargins(0, 0, 6, 0);
 	localLayout->setSpacing(6);
 
 	auto* localHeader = new QHBoxLayout();
-	auto* localTitle = new QLabel(tr("This computer"), m_localPane);
+	localHeader->setSpacing(6);
+	auto* localTitle = new QLabel(fmText("Этот компьютер", tr("This computer")), m_localPane);
 	QFont boldFont = localTitle->font();
 	boldFont.setBold(true);
 	localTitle->setFont(boldFont);
 	localHeader->addWidget(localTitle);
+	localHeader->addStretch(1);
 
 	m_localUpBtn = new QToolButton(m_localPane);
 	m_localUpBtn->setIcon(QIcon(QStringLiteral(":/core/go-up%1.png").arg(darkSuffix)));
-	m_localUpBtn->setToolTip(tr("Parent folder"));
+	m_localUpBtn->setToolTip(fmText("На уровень вверх", tr("Parent folder")));
 	connect(m_localUpBtn, &QToolButton::clicked, this, &FileManagerWindow::navigateLocalUp);
 	localHeader->addWidget(m_localUpBtn);
+	localLayout->addLayout(localHeader);
 
+	// Fixed-height path bar row matching remote breadcrumb height so both trees align pixel-for-pixel
 	m_localPathEdit = new QLineEdit(m_localPane);
+	m_localPathEdit->setFixedHeight(30);
 	connect(m_localPathEdit, &QLineEdit::returnPressed, this, [this]() {
 		const auto p = m_localPathEdit->text().trimmed();
 		if (QFileInfo(p).isDir())
@@ -450,13 +518,16 @@ void FileManagerWindow::setupUi()
 			navigateLocal(p);
 		}
 	});
-	localHeader->addWidget(m_localPathEdit, 1);
-	localLayout->addLayout(localHeader);
+	localLayout->addWidget(m_localPathEdit);
 
 	auto* localSplitter = new QSplitter(Qt::Horizontal, m_localPane);
+	localSplitter->setHandleWidth(5);
+	localSplitter->setChildrenCollapsible(false);
 	m_localSidebar = new QListWidget(localSplitter);
-	m_localSidebar->setMinimumWidth(115);
-	m_localSidebar->setMaximumWidth(160);
+	m_localSidebar->setMinimumWidth(135);
+	m_localSidebar->setMaximumWidth(175);
+	m_localSidebar->setIconSize(QSize(16, 16));
+	m_localSidebar->setSpacing(1);
 	connect(m_localSidebar, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
 		if (item)
 		{
@@ -469,6 +540,7 @@ void FileManagerWindow::setupUi()
 	m_localTreeView->setSortingEnabled(true);
 	m_localTreeView->sortByColumn(0, Qt::AscendingOrder);
 	m_localTreeView->setUniformRowHeights(true);
+	m_localTreeView->setIconSize(QSize(16, 16));
 	m_localTreeView->setExpandsOnDoubleClick(false);
 	m_localTreeView->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	m_localTreeView->setDragEnabled(true);
@@ -498,60 +570,71 @@ void FileManagerWindow::setupUi()
 	localSplitter->addWidget(m_localTreeView);
 	localSplitter->setStretchFactor(0, 0);
 	localSplitter->setStretchFactor(1, 1);
+	localSplitter->setSizes({148, 540});
 	localLayout->addWidget(localSplitter, 1);
 
 	// --- RIGHT PANE (REMOTE) ---
 	m_remotePane = new QWidget(m_mainSplitter);
 	auto* remoteLayout = new QVBoxLayout(m_remotePane);
-	remoteLayout->setContentsMargins(4, 0, 0, 0);
+	remoteLayout->setContentsMargins(6, 0, 0, 0);
 	remoteLayout->setSpacing(6);
 
 	auto* remoteHeader = new QHBoxLayout();
-	auto* remoteTitle = new QLabel(tr("Remote computer"), m_remotePane);
+	remoteHeader->setSpacing(6);
+	auto* remoteTitle = new QLabel(fmText("Удалённый компьютер", tr("Remote computer")), m_remotePane);
 	remoteTitle->setFont(boldFont);
 	remoteHeader->addWidget(remoteTitle);
 
 	m_remoteBackBtn = new QToolButton(m_remotePane);
 	m_remoteBackBtn->setIcon(QIcon(QStringLiteral(":/core/go-previous%1.png").arg(darkSuffix)));
+	m_remoteBackBtn->setToolTip(fmText("Назад", tr("Back")));
 	m_remoteBackBtn->setEnabled(false);
 	connect(m_remoteBackBtn, &QToolButton::clicked, this, &FileManagerWindow::navigateRemoteBack);
 	remoteHeader->addWidget(m_remoteBackBtn);
 
 	m_remoteForwardBtn = new QToolButton(m_remotePane);
 	m_remoteForwardBtn->setIcon(QIcon(QStringLiteral(":/core/go-next%1.png").arg(darkSuffix)));
+	m_remoteForwardBtn->setToolTip(fmText("Вперёд", tr("Forward")));
 	m_remoteForwardBtn->setEnabled(false);
 	connect(m_remoteForwardBtn, &QToolButton::clicked, this, &FileManagerWindow::navigateRemoteForward);
 	remoteHeader->addWidget(m_remoteForwardBtn);
 
 	m_remoteUpBtn = new QToolButton(m_remotePane);
 	m_remoteUpBtn->setIcon(QIcon(QStringLiteral(":/core/go-up%1.png").arg(darkSuffix)));
+	m_remoteUpBtn->setToolTip(fmText("На уровень вверх", tr("Parent folder")));
 	connect(m_remoteUpBtn, &QToolButton::clicked, this, &FileManagerWindow::navigateRemoteUp);
 	remoteHeader->addWidget(m_remoteUpBtn);
 
 	remoteHeader->addStretch(1);
 
 	m_remoteFilterEdit = new QLineEdit(m_remotePane);
-	m_remoteFilterEdit->setPlaceholderText(tr("Filter remote files..."));
+	m_remoteFilterEdit->setPlaceholderText(fmText("Фильтр…", tr("Filter remote files...")));
 	m_remoteFilterEdit->setClearButtonEnabled(true);
-	m_remoteFilterEdit->setMaximumWidth(220);
+	m_remoteFilterEdit->setMaximumWidth(210);
 	connect(m_remoteFilterEdit, &QLineEdit::textChanged, this, [this](const QString& text) {
 		m_remoteProxy->setFilterFixedString(text);
 	});
 	remoteHeader->addWidget(m_remoteFilterEdit);
 	remoteLayout->addLayout(remoteHeader);
 
-	// Remote breadcrumbs
+	// Remote breadcrumbs (fixed 30px height to align cleanly with local path bar)
 	m_remoteBreadcrumbBar = new QWidget(m_remotePane);
+	m_remoteBreadcrumbBar->setObjectName(QStringLiteral("fmPathBar"));
+	m_remoteBreadcrumbBar->setFixedHeight(30);
 	m_remoteBreadcrumbLayout = new QHBoxLayout(m_remoteBreadcrumbBar);
-	m_remoteBreadcrumbLayout->setContentsMargins(2, 0, 2, 0);
+	m_remoteBreadcrumbLayout->setContentsMargins(6, 0, 6, 0);
 	m_remoteBreadcrumbLayout->setSpacing(2);
 	m_remoteBreadcrumbLayout->addStretch(1);
 	remoteLayout->addWidget(m_remoteBreadcrumbBar);
 
 	auto* remoteSplitter = new QSplitter(Qt::Horizontal, m_remotePane);
+	remoteSplitter->setHandleWidth(5);
+	remoteSplitter->setChildrenCollapsible(false);
 	m_remoteSidebar = new QListWidget(remoteSplitter);
-	m_remoteSidebar->setMinimumWidth(115);
-	m_remoteSidebar->setMaximumWidth(160);
+	m_remoteSidebar->setMinimumWidth(135);
+	m_remoteSidebar->setMaximumWidth(175);
+	m_remoteSidebar->setIconSize(QSize(16, 16));
+	m_remoteSidebar->setSpacing(1);
 	connect(m_remoteSidebar, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
 		if (item)
 		{
@@ -564,6 +647,7 @@ void FileManagerWindow::setupUi()
 	m_remoteTreeView->setSortingEnabled(true);
 	m_remoteTreeView->sortByColumn(RemoteFileSystemModel::NameColumn, Qt::AscendingOrder);
 	m_remoteTreeView->setUniformRowHeights(true);
+	m_remoteTreeView->setIconSize(QSize(16, 16));
 	m_remoteTreeView->setExpandsOnDoubleClick(false);
 	m_remoteTreeView->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	m_remoteTreeView->setDragEnabled(true);
@@ -590,6 +674,7 @@ void FileManagerWindow::setupUi()
 	remoteSplitter->addWidget(m_remoteTreeView);
 	remoteSplitter->setStretchFactor(0, 0);
 	remoteSplitter->setStretchFactor(1, 1);
+	remoteSplitter->setSizes({148, 540});
 	remoteLayout->addWidget(remoteSplitter, 1);
 
 	m_mainSplitter->addWidget(m_localPane);
@@ -603,10 +688,11 @@ void FileManagerWindow::setupUi()
 	m_transferBar->setVisible(false);
 	auto* transferLayout = new QHBoxLayout(m_transferBar);
 	transferLayout->setContentsMargins(0, 2, 0, 0);
+	transferLayout->setSpacing(8);
 	m_transferLabel = new QLabel(m_transferBar);
 	m_transferProgress = new QProgressBar(m_transferBar);
 	m_transferProgress->setRange(0, 100);
-	m_cancelTransferBtn = new QPushButton(tr("Cancel"), m_transferBar);
+	m_cancelTransferBtn = new QPushButton(fmText("Отмена", tr("Cancel")), m_transferBar);
 	connect(m_cancelTransferBtn, &QPushButton::clicked, this, [this]() {
 		m_downloadQueue.clear();
 		m_downloadInProgress = false;
@@ -628,7 +714,7 @@ void FileManagerWindow::setupUi()
 	rootLayout->addWidget(m_transferBar);
 
 	// Status bar
-	m_statusLabel = new QLabel(tr("Ready"), this);
+	m_statusLabel = new QLabel(fmText("Готово", tr("Ready")), this);
 	statusBar()->addWidget(m_statusLabel, 1);
 }
 
@@ -649,7 +735,7 @@ void FileManagerWindow::connectToComputer(int index)
 	m_initialRemoteNavDone = false;
 
 	m_activeInterface = m_interfaces.at(index);
-	setWindowTitle(tr("File manager — %1").arg(m_activeInterface->computer().displayName()));
+	setWindowTitle(fmText("Файловый менеджер — ", tr("File manager — ")) + m_activeInterface->computer().displayName());
 
 	m_remoteClient->setComputerControlInterface(m_activeInterface);
 	m_remoteClient->requestStandardPaths();
@@ -701,14 +787,14 @@ void FileManagerWindow::updateLocalSidebar()
 		item->setData(Qt::UserRole, path);
 	};
 
-	addPlace(tr("Home"), QDir::homePath(), homeIcon);
-	addPlace(tr("Desktop"), QStandardPaths::writableLocation(QStandardPaths::DesktopLocation), folderIcon);
-	addPlace(tr("Documents"), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), folderIcon);
-	addPlace(tr("Downloads"), QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), folderIcon);
+	addPlace(fmText("Домой", tr("Home")), QDir::homePath(), homeIcon);
+	addPlace(fmText("Рабочий стол", tr("Desktop")), QStandardPaths::writableLocation(QStandardPaths::DesktopLocation), folderIcon);
+	addPlace(fmText("Документы", tr("Documents")), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), folderIcon);
+	addPlace(fmText("Загрузки", tr("Downloads")), QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), folderIcon);
 #ifdef Q_OS_MACOS
-	addPlace(tr("Applications"), QStringLiteral("/Applications"), appIcon);
+	addPlace(fmText("Программы", tr("Applications")), QStringLiteral("/Applications"), appIcon);
 #endif
-	addPlace(tr("Root (/)"), QDir::rootPath(), driveIcon);
+	addPlace(fmText("Корень (/)", tr("Root (/)")), QDir::rootPath(), driveIcon);
 }
 
 
@@ -844,20 +930,20 @@ void FileManagerWindow::updateRemoteSidebar()
 		item->setData(Qt::UserRole, path);
 	};
 
-	addPlace(tr("Home"), m_remoteStdPaths.home, homeIcon);
-	addPlace(tr("Desktop"), m_remoteStdPaths.desktop, folderIcon);
-	addPlace(tr("Documents"), m_remoteStdPaths.documents, folderIcon);
-	addPlace(tr("Downloads"), m_remoteStdPaths.downloads, folderIcon);
-	addPlace(m_remoteStdPaths.isWindows ? tr("Program Files") : tr("Applications"),
+	addPlace(fmText("Домой", tr("Home")), m_remoteStdPaths.home, homeIcon);
+	addPlace(fmText("Рабочий стол", tr("Desktop")), m_remoteStdPaths.desktop, folderIcon);
+	addPlace(fmText("Документы", tr("Documents")), m_remoteStdPaths.documents, folderIcon);
+	addPlace(fmText("Загрузки", tr("Downloads")), m_remoteStdPaths.downloads, folderIcon);
+	addPlace(m_remoteStdPaths.isWindows ? QStringLiteral("Program Files") : fmText("Программы", tr("Applications")),
 			 m_remoteStdPaths.applications, appIcon);
 	if (m_remoteStdPaths.applicationsX86.isEmpty() == false)
 	{
-		addPlace(tr("Program Files (x86)"), m_remoteStdPaths.applicationsX86, appIcon);
+		addPlace(QStringLiteral("Program Files (x86)"), m_remoteStdPaths.applicationsX86, appIcon);
 	}
 
 	if (m_remoteStdPaths.isWindows)
 	{
-		addPlace(tr("This PC"), RemoteFileSystem::virtualDrivesPath(), driveIcon);
+		addPlace(fmText("Этот компьютер", tr("This PC")), RemoteFileSystem::virtualDrivesPath(), driveIcon);
 		for (const auto& drive : m_remoteStdPaths.drives)
 		{
 			const QString label = drive.endsWith(QLatin1Char('/')) ? drive.left(drive.size() - 1) : drive;
@@ -866,7 +952,7 @@ void FileManagerWindow::updateRemoteSidebar()
 	}
 	else
 	{
-		addPlace(tr("Root (/)"), m_remoteStdPaths.root, driveIcon);
+		addPlace(fmText("Корень (/)", tr("Root (/)")), m_remoteStdPaths.root, driveIcon);
 	}
 }
 
@@ -895,7 +981,7 @@ void FileManagerWindow::uploadLocalPaths(const QStringList& localPaths, const QS
 	}
 	if (m_transferActive)
 	{
-		showErrorBanner(tr("Another file transfer is already in progress."));
+		showErrorBanner(fmText("Уже выполняется другая передача файлов.", tr("Another file transfer is already in progress.")));
 		return;
 	}
 
@@ -923,7 +1009,7 @@ void FileManagerWindow::uploadLocalPaths(const QStringList& localPaths, const QS
 	ctrl->setDestinationDirectory(effectiveDest);
 	ctrl->setFlags(FileTransferController::Flags(FileTransferController::Transfer) | FileTransferController::OverwriteExistingFiles);
 
-	setTransferBusy(true, tr("Uploading to %1...").arg(targetRemoteDir));
+	setTransferBusy(true, fmText("Загрузка в ", tr("Uploading to ")) + targetRemoteDir + QStringLiteral("…"));
 	ctrl->start();
 }
 
@@ -964,7 +1050,7 @@ void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, cons
 	}
 	if (m_transferActive)
 	{
-		showErrorBanner(tr("Another file transfer is already in progress."));
+		showErrorBanner(fmText("Уже выполняется другая передача файлов.", tr("Another file transfer is already in progress.")));
 		return;
 	}
 
@@ -1041,7 +1127,7 @@ void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, cons
 	m_downloadJobTotal = m_downloadQueue.size();
 	m_downloadInProgress = true;
 
-	setTransferBusy(true, tr("Downloading to %1...").arg(targetLocalDir));
+	setTransferBusy(true, fmText("Скачивание в ", tr("Downloading to ")) + targetLocalDir + QStringLiteral("…"));
 	startNextDownloadJob();
 }
 
@@ -1079,7 +1165,8 @@ void FileManagerWindow::startNextDownloadJob()
 	ctrl->setInterfaces({m_activeInterface});
 	if (ctrl->collections().isEmpty())
 	{
-		showErrorBanner(tr("The remote computer is not connected or no user is logged in."));
+		showErrorBanner(fmText("Удалённый компьютер не подключён или пользователь не вошёл в систему.",
+							   tr("The remote computer is not connected or no user is logged in.")));
 		m_downloadQueue.clear();
 		m_downloadInProgress = false;
 		setTransferBusy(false);
@@ -1095,14 +1182,15 @@ void FileManagerWindow::startNextDownloadJob()
 
 	if (m_downloadJobTotal > 1)
 	{
-		m_transferLabel->setText(tr("Downloading (%1/%2): %3...")
-									 .arg(m_downloadJobIndex)
-									 .arg(m_downloadJobTotal)
-									 .arg(job.label));
+		m_transferLabel->setText(fmIsRu()
+			? QStringLiteral("Скачивание (%1/%2): %3…").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label)
+			: tr("Downloading (%1/%2): %3...").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label));
 	}
 	else
 	{
-		m_transferLabel->setText(tr("Downloading %1...").arg(job.label));
+		m_transferLabel->setText(fmIsRu()
+			? QStringLiteral("Скачивание: %1…").arg(job.label)
+			: tr("Downloading %1...").arg(job.label));
 	}
 
 	ctrl->start();
@@ -1153,9 +1241,12 @@ void FileManagerWindow::createRemoteFolder()
 	}
 
 	bool ok = false;
-	const QString name = QInputDialog::getText(this, tr("New folder"),
-											   tr("Enter a name for the new folder in \"%1\":").arg(currentDir),
-											   QLineEdit::Normal, QString(), &ok)
+	const QString name = QInputDialog::getText(
+							 this,
+							 fmText("Новая папка", tr("New folder")),
+							 fmIsRu() ? QStringLiteral("Имя новой папки в «%1»:").arg(currentDir)
+									  : tr("Enter a name for the new folder in \"%1\":").arg(currentDir),
+							 QLineEdit::Normal, QString(), &ok)
 							 .trimmed();
 	if (ok && name.isEmpty() == false)
 	{
@@ -1180,9 +1271,12 @@ void FileManagerWindow::renameSelectedRemote()
 	}
 
 	bool ok = false;
-	const QString newName = QInputDialog::getText(this, tr("Rename"),
-												  tr("New name for \"%1\":").arg(entry.name),
-												  QLineEdit::Normal, entry.name, &ok)
+	const QString newName = QInputDialog::getText(
+								this,
+								fmText("Переименовать", tr("Rename")),
+								fmIsRu() ? QStringLiteral("Новое имя для «%1»:").arg(entry.name)
+										 : tr("New name for \"%1\":").arg(entry.name),
+								QLineEdit::Normal, entry.name, &ok)
 								.trimmed();
 	if (ok && newName.isEmpty() == false && newName != entry.name)
 	{
@@ -1214,10 +1308,12 @@ void FileManagerWindow::deleteSelectedRemote()
 	}
 
 	const QString msg = paths.size() == 1
-							? tr("Move \"%1\" to Trash on the remote computer?").arg(names.first())
-							: tr("Move %1 selected items to Trash on the remote computer?").arg(paths.size());
+							? (fmIsRu() ? QStringLiteral("Переместить «%1» в корзину на удалённом компьютере?").arg(names.first())
+										: tr("Move \"%1\" to Trash on the remote computer?").arg(names.first()))
+							: (fmIsRu() ? QStringLiteral("Переместить выбранные объекты (%1) в корзину на удалённом компьютере?").arg(paths.size())
+										: tr("Move %1 selected items to Trash on the remote computer?").arg(paths.size()));
 
-	if (QMessageBox::question(this, tr("Move to Trash"), msg, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+	if (QMessageBox::question(this, fmText("Переместить в корзину", tr("Move to Trash")), msg, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
 	{
 		m_remoteClient->requestDeleteEntries(paths);
 	}
@@ -1252,7 +1348,7 @@ void FileManagerWindow::copySelectedRemotePath()
 	if (path.isEmpty() == false)
 	{
 		QApplication::clipboard()->setText(path);
-		m_statusLabel->setText(tr("Copied path: %1").arg(path));
+		m_statusLabel->setText(fmText("Путь скопирован: ", tr("Copied path: ")) + path);
 	}
 }
 
@@ -1266,25 +1362,25 @@ void FileManagerWindow::showRemoteContextMenu(const QPoint& pos)
 	QMenu menu(this);
 	if (hasSelection)
 	{
-		menu.addAction(tr("Download to local folder"), this, &FileManagerWindow::downloadSelectedRemote);
+		menu.addAction(fmText("Скачать на мой Mac", tr("Download to local folder")), this, &FileManagerWindow::downloadSelectedRemote);
 		menu.addSeparator();
-		menu.addAction(tr("Open on remote computer"), this, [this]() { openSelectedRemote(false); });
+		menu.addAction(fmText("Открыть на удалённом ПК", tr("Open on remote computer")), this, [this]() { openSelectedRemote(false); });
 		menu.addAction(m_remoteStdPaths.isWindows
-						   ? tr("Show in Explorer on remote computer")
-						   : tr("Show in Finder on remote computer"),
+						   ? fmText("Показать в Проводнике (на ПК ученика)", tr("Show in Explorer on remote computer"))
+						   : fmText("Показать в Finder (на удалённом Mac)", tr("Show in Finder on remote computer")),
 					   this, [this]() { openSelectedRemote(true); });
 		menu.addSeparator();
 		if (rows.size() == 1)
 		{
-			menu.addAction(tr("Rename..."), this, &FileManagerWindow::renameSelectedRemote);
+			menu.addAction(fmText("Переименовать…", tr("Rename...")), this, &FileManagerWindow::renameSelectedRemote);
 		}
-		menu.addAction(tr("Move to Trash"), this, &FileManagerWindow::deleteSelectedRemote);
+		menu.addAction(fmText("Переместить в корзину", tr("Move to Trash")), this, &FileManagerWindow::deleteSelectedRemote);
 		menu.addSeparator();
 	}
 
-	menu.addAction(tr("New folder..."), this, &FileManagerWindow::createRemoteFolder);
-	menu.addAction(tr("Copy path"), this, &FileManagerWindow::copySelectedRemotePath);
-	menu.addAction(tr("Refresh"), this, [this]() { m_remoteModel->refresh(); });
+	menu.addAction(fmText("Новая папка…", tr("New folder...")), this, &FileManagerWindow::createRemoteFolder);
+	menu.addAction(fmText("Копировать путь", tr("Copy path")), this, &FileManagerWindow::copySelectedRemotePath);
+	menu.addAction(fmText("Обновить", tr("Refresh")), this, [this]() { m_remoteModel->refresh(); });
 
 	menu.exec(m_remoteTreeView->viewport()->mapToGlobal(pos));
 }
@@ -1300,8 +1396,8 @@ void FileManagerWindow::showLocalContextMenu(const QPoint& pos)
 	}
 
 	QMenu menu(this);
-	menu.addAction(tr("Upload to remote folder"), this, &FileManagerWindow::uploadSelectedLocal);
-	menu.addAction(tr("Show in Finder"), this, [this, rows]() {
+	menu.addAction(fmText("Загрузить на удалённый ПК", tr("Upload to remote folder")), this, &FileManagerWindow::uploadSelectedLocal);
+	menu.addAction(fmText("Показать в Finder", tr("Show in Finder")), this, [this, rows]() {
 		const QString path = m_localModel->filePath(rows.first());
 #ifdef Q_OS_MACOS
 		QProcess::startDetached(QStringLiteral("/usr/bin/open"), {QStringLiteral("-R"), path});
