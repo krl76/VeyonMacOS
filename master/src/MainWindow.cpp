@@ -7,9 +7,12 @@
 #include <QItemSelectionModel>
 #include <QJsonDocument>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QSplitter>
+#include <QTimer>
+#include <QToolButton>
 
 #include "AboutDialog.h"
 #include "AccessControlProvider.h"
@@ -19,6 +22,7 @@
 #include "ComputerManager.h"
 #include "ComputerSelectPanel.h"
 #include "FeatureManager.h"
+#include "GitHubUpdater.h"
 #include "MainWindow.h"
 #include "MonitoringMode.h"
 #include "NetworkObjectDirectory.h"
@@ -28,6 +32,7 @@
 #include "SlideshowPanel.h"
 #include "SpotlightPanel.h"
 #include "ToolButton.h"
+#include "UpdateDialog.h"
 #include "UserConfig.h"
 #include "VeyonConfiguration.h"
 #include "VeyonMaster.h"
@@ -59,7 +64,53 @@ MainWindow::MainWindow(VeyonMaster& masterCore, QWidget* parent) :
 	ui->statusBar->addWidget(ui->useCustomComputerPositionsButton);
 	ui->statusBar->addWidget(ui->alignComputersButton);
 	ui->statusBar->addWidget(ui->spacerLabel4);
+
+	auto* updateButton = new QToolButton(this);
+	updateButton->setAutoRaise(true);
+	updateButton->setText(QLocale().language() == QLocale::Russian ? QStringLiteral("Обновления") : tr("Updates"));
+	updateButton->setToolTip(QLocale().language() == QLocale::Russian
+								 ? QStringLiteral("Проверить обновления на GitHub (%1)").arg(GitHubUpdater::currentVersion())
+								 : tr("Check for updates on GitHub (%1)").arg(GitHubUpdater::currentVersion()));
+	connect(updateButton, &QToolButton::clicked, this, [this]() { checkForUpdates(true); });
+	ui->statusBar->addWidget(updateButton);
+
 	ui->statusBar->addWidget(ui->aboutButton);
+
+	m_updater = new GitHubUpdater(this);
+	connect(m_updater, &GitHubUpdater::updateAvailable, this, [this](const GitHubUpdater::ReleaseInfo& info) {
+		m_manualUpdateCheck = false;
+		auto* dlg = new UpdateDialog(m_updater, info, this);
+		dlg->show();
+		dlg->raise();
+		dlg->activateWindow();
+	});
+	connect(m_updater, &GitHubUpdater::noUpdateAvailable, this, [this](const QString& latestVersion) {
+		if (m_manualUpdateCheck)
+		{
+			m_manualUpdateCheck = false;
+			const bool isRu = (QLocale().language() == QLocale::Russian);
+			QMessageBox::information(this,
+									 isRu ? QStringLiteral("Обновления") : tr("Updates"),
+									 isRu ? QStringLiteral("У вас установлена актуальная версия (%1).").arg(GitHubUpdater::currentVersion())
+										  : tr("You are running the latest version (%1).").arg(GitHubUpdater::currentVersion()));
+		}
+		Q_UNUSED(latestVersion)
+	});
+	connect(m_updater, &GitHubUpdater::checkFailed, this, [this](const QString& err) {
+		if (m_manualUpdateCheck)
+		{
+			m_manualUpdateCheck = false;
+			const bool isRu = (QLocale().language() == QLocale::Russian);
+			QMessageBox::warning(this,
+								 isRu ? QStringLiteral("Проверка обновлений") : tr("Update check"),
+								 isRu ? QStringLiteral("Не удалось проверить обновления: %1").arg(err)
+									  : tr("Could not check for updates: %1").arg(err));
+		}
+	});
+	if (VeyonCore::config().autoUpdateEnabled())
+	{
+		QTimer::singleShot(5000, this, [this]() { checkForUpdates(false); });
+	}
 
 	// create all views
 	auto mainSplitter = new QSplitter(Qt::Horizontal, ui->centralWidget);
@@ -466,6 +517,18 @@ void MainWindow::keyPressEvent(QKeyEvent* event)
 void MainWindow::showAboutDialog()
 {
 	AboutDialog(this).exec();
+}
+
+
+
+void MainWindow::checkForUpdates(bool manual)
+{
+	if (m_updater == nullptr || m_updater->isBusy())
+	{
+		return;
+	}
+	m_manualUpdateCheck = manual;
+	m_updater->checkForUpdates();
 }
 
 

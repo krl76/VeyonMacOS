@@ -548,7 +548,7 @@ func generateMacOsSplash(to path2x: String, dark: Bool, version: String) {
 // Entrypoint
 let args = CommandLine.arguments
 let outDir = args.count > 1 ? args[1] : "."
-let version = args.count > 2 ? args[2] : "4.11.6"
+let version = args.count > 2 ? args[2] : "4.11.7"
 
 try! FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 

@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INSTALL_DIR="${1:-${ROOT_DIR}/dist/install}"
 OUT_DIR="${2:-${ROOT_DIR}/dist/macos}"
-VERSION="${VEYON_VERSION:-4.11.6}"
+VERSION="${VEYON_VERSION:-4.11.7}"
 ARCH="$(uname -m)"
 
 BREW_PREFIX="$(brew --prefix)"
@@ -313,9 +313,24 @@ EOF
         exit 1
     fi
 
-    # Ad-hoc code sign the bundle (required on Apple Silicon)
-    codesign --force --deep --sign - "${app_dir}"
-    echo "==> Verified & signed ${app_dir}"
+    # Sign the bundle using CODESIGN_IDENTITY, auto-detected local "VeyonMacOS Self-Signed" cert,
+    # or ad-hoc ("-") fallback for CI / other machines.
+    local sign_id="${CODESIGN_IDENTITY:-}"
+    if [[ -z "${sign_id}" ]]; then
+        if security find-identity -v -p codesigning 2>/dev/null | grep -q '"VeyonMacOS Self-Signed"'; then
+            sign_id="VeyonMacOS Self-Signed"
+        else
+            sign_id="-"
+        fi
+    fi
+
+    if [[ "${sign_id}" != "-" ]]; then
+        codesign --force --deep --sign "${sign_id}" --timestamp=none "${app_dir}"
+        echo "==> Verified & signed (${sign_id}) ${app_dir}"
+    else
+        codesign --force --deep --sign - "${app_dir}"
+        echo "==> Verified & signed (ad-hoc) ${app_dir}"
+    fi
 }
 
 create_app_bundle \

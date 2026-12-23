@@ -381,6 +381,9 @@ set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
 set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${VEYON_LIB_DIR}")
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
+set(VEYON_FORK_RELEASE "${VERSION_STRING}-macos.1" CACHE STRING "Fork release version used by GitHubUpdater")
+add_compile_definitions(VEYON_FORK_RELEASE="${VEYON_FORK_RELEASE}")
+
 
 include(cmake/CPackDefinitions.cmake)
 

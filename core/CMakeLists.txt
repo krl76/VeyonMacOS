@@ -19,7 +19,7 @@ add_library(veyon-core SHARED ${veyoncore_SOURCES} ${core_RESOURCES} ${libvnccli
 
 if(VEYON_BUILD_WINDOWS)
 	# includes <windows.h>, whose macros must not leak into other sources
-	set_source_files_properties(src/PluginManager.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+	set_source_files_properties(src/PluginManager.cpp src/GitHubUpdater.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
 endif()
 
 target_compile_definitions(veyon-core PRIVATE XK_KOREAN)
@@ -77,8 +77,8 @@ else()
 endif()
 
 if(VEYON_BUILD_WINDOWS)
-	# add Windows Socket library required by libvncclient
-	target_link_libraries(veyon-core PRIVATE -lws2_32)
+	# add Windows Socket and Shell libraries required by libvncclient and GitHubUpdater
+	target_link_libraries(veyon-core PRIVATE -lws2_32 -lshell32)
 	set_target_properties(veyon-core PROPERTIES PREFIX "")
 	add_windows_resources(veyon-core
 		NAME VeyonCore

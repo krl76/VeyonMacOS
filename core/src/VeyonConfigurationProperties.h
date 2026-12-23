@@ -140,6 +140,12 @@
 	OP(VeyonConfiguration, VeyonCore::config(), QStringList, authorizedUserGroups, setAuthorizedUserGroups, "AuthorizedUserGroups", "AccessControl", QStringList(), Configuration::Property::Flag::Standard) \
 	OP(VeyonConfiguration, VeyonCore::config(), QJsonArray, accessControlRules, setAccessControlRules, "AccessControlRules", "AccessControl", QVariant(), Configuration::Property::Flag::Standard)
 
+#define FOREACH_VEYON_AUTO_UPDATE_CONFIG_PROPERTY(OP) \
+	OP(VeyonConfiguration, VeyonCore::config(), bool, autoUpdateEnabled, setAutoUpdateEnabled, "Enabled", "AutoUpdate", true, Configuration::Property::Flag::Standard) \
+	OP(VeyonConfiguration, VeyonCore::config(), bool, autoUpdateAutoInstallService, setAutoUpdateAutoInstallService, "AutoInstallService", "AutoUpdate", true, Configuration::Property::Flag::Standard) \
+	OP(VeyonConfiguration, VeyonCore::config(), QString, autoUpdateRepository, setAutoUpdateRepository, "Repository", "AutoUpdate", QStringLiteral("krl76/VeyonMacOS"), Configuration::Property::Flag::Advanced) \
+	OP(VeyonConfiguration, VeyonCore::config(), int, autoUpdateCheckIntervalHours, setAutoUpdateCheckIntervalHours, "CheckIntervalHours", "AutoUpdate", 24, Configuration::Property::Flag::Advanced)
+
 #define FOREACH_VEYON_LEGACY_CONFIG_PROPERTY(OP) \
 	OP(VeyonConfiguration, VeyonCore::config(), QUuid, legacyAccessControlUserGroupsBackend, setLegacyAccessControlUserGroupsBackend, "UserGroupsBackend", "AccessControl", QUuid(), Configuration::Property::Flag::Standard) \
 	OP(VeyonConfiguration, VeyonCore::config(), bool, legacyDomainGroupsForAccessControlEnabled, setLegacyDomainGroupsForAccessControlEnabled, "DomainGroupsEnabled", "AccessControl", false, Configuration::Property::Flag::Standard) \
@@ -171,4 +177,5 @@
 	FOREACH_VEYON_AUTHENTICATION_CONFIG_PROPERTY(OP) \
 	FOREACH_VEYON_KEY_AUTHENTICATION_CONFIG_PROPERTY(OP) \
 	FOREACH_VEYON_ACCESS_CONTROL_CONFIG_PROPERTY(OP) \
+	FOREACH_VEYON_AUTO_UPDATE_CONFIG_PROPERTY(OP) \
 	FOREACH_VEYON_LEGACY_CONFIG_PROPERTY(OP)

@@ -10,6 +10,7 @@
 class QButtonGroup;
 class QToolButton;
 
+class GitHubUpdater;
 class VeyonMaster;
 
 namespace Ui {
@@ -46,6 +47,7 @@ protected:
 
 private Q_SLOTS:
 	void showAboutDialog();
+	void checkForUpdates(bool manual);
 
 private:
 	static int buttonId(const Feature& feature) // clazy:exclude=qt6-qhash-signature
@@ -69,4 +71,6 @@ private:
 	VeyonMaster& m_master;
 
 	QButtonGroup* m_modeGroup;
+	GitHubUpdater* m_updater{nullptr};
+	bool m_manualUpdateCheck{false};
 };
