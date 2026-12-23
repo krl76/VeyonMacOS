@@ -73,6 +73,7 @@ FileCollectWorker::FileCollectWorker(FileTransferPlugin* plugin,
 	m_filePattern(filePattern),
 	m_collectRecursively(collectRecursively || m_configuration.collectFilesRecursively())
 {
+	m_sourceDirectory = QDir::toNativeSeparators(QDir::cleanPath(m_sourceDirectory));
 	if (m_sourceDirectory.endsWith(QDir::separator()) == false)
 	{
 		m_sourceDirectory.append(QDir::separator());
@@ -148,16 +149,19 @@ void FileCollectWorker::initFiles()
 
 	m_files = filterFilesByPattern(m_files, m_filePattern);
 
+	// Normalize both sides to native separators so mixed '/' and '\' from remote browsers never drop all files
+	const QString normalizedSource = QDir::toNativeSeparators(m_sourceDirectory);
 	for (auto it = m_files.begin(); it != m_files.end();) // clazy:exclude=detaching-member
 	{
+		*it = QDir::toNativeSeparators(*it);
 #ifdef Q_OS_WIN
 		const auto caseSensitivity = Qt::CaseInsensitive;
 #else
 		const auto caseSensitivity = Qt::CaseSensitive;
 #endif
-		if (it->startsWith(m_sourceDirectory, caseSensitivity))
+		if (it->startsWith(normalizedSource, caseSensitivity))
 		{
-			*it = it->mid(m_sourceDirectory.size());
+			*it = it->mid(normalizedSource.size());
 			++it;
 		}
 		else

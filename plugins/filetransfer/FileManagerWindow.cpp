@@ -1173,10 +1173,18 @@ void FileManagerWindow::startNextDownloadJob()
 		return;
 	}
 
+	// On Windows agents, send native backslashes so even older 4.11.6/4.11.7 FileCollectWorker
+	// instances match their toNativeSeparators() file list instead of dropping all files.
+	QString effectiveSourceDir = job.sourceDir;
+	if (m_remoteStdPaths.isWindows)
+	{
+		effectiveSourceDir.replace(QLatin1Char('/'), QLatin1Char('\\'));
+	}
+
 	ctrl->setCollectionName({});
 	ctrl->setGroupingMode(FileCollectController::CollectedFilesGroupingMode::None);
 	ctrl->setDestinationDirectory(job.targetLocalDir);
-	ctrl->setCollectSourceDirectory(job.sourceDir);
+	ctrl->setCollectSourceDirectory(effectiveSourceDir);
 	ctrl->setFilePattern(job.pattern);
 	ctrl->setSubfolderHandling(job.subfolderMode);
 
