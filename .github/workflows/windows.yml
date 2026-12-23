@@ -3,12 +3,18 @@ name: Build Windows Student/Master Installer
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*-macos.*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing GitHub Release tag to upload Windows installers to'
+        required: false
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
@@ -169,3 +175,13 @@ jobs:
           path: |
             dist/Veyon-*-win64-portable.zip
             dist/veyon-*setup.exe
+
+      - name: Attach Windows installers to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" dist/veyon-*setup.exe dist/Veyon-*-win64-portable.zip --clobber
