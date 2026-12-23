@@ -62,6 +62,11 @@ public:
 		return m_collectionDirectory;
 	}
 
+	void setCollectionDirectory(CollectionDirectory mode)
+	{
+		m_collectionDirectory = mode;
+	}
+
 	void setInterfaces(const ComputerControlInterfaceList& computerControlInterfaces);
 	ComputerControlInterfaceList interfaces() const
 	{

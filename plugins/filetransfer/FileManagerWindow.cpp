@@ -1182,6 +1182,7 @@ void FileManagerWindow::startNextDownloadJob()
 	}
 
 	ctrl->setCollectionName({});
+	ctrl->setCollectionDirectory(FileCollectController::CollectionDirectory::DestinationDirectory);
 	ctrl->setGroupingMode(FileCollectController::CollectedFilesGroupingMode::None);
 	ctrl->setDestinationDirectory(job.targetLocalDir);
 	ctrl->setCollectSourceDirectory(effectiveSourceDir);
