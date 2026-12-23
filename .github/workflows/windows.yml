@@ -18,10 +18,16 @@ jobs:
         shell: msys2 {0}
 
     steps:
-      - name: Checkout repository with submodules
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules (with KDE GitHub mirror)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # invent.kde.org occasionally returns 403 to GitHub Actions runner IPs; use the official GitHub mirror
+          git config --global url."https://github.com/KDE/kldap.git".insteadOf "https://invent.kde.org/pim/kldap.git"
+          git submodule update --init --recursive
 
       - name: Setup MSYS2 UCRT64
         uses: msys2/setup-msys2@v2
