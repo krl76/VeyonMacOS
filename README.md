@@ -9,7 +9,8 @@
 
 [![Build macOS Installers](https://github.com/krl76/VeyonMacOS/actions/workflows/macos.yml/badge.svg)](https://github.com/krl76/VeyonMacOS/actions/workflows/macos.yml)
 [![Latest Release](https://img.shields.io/github/v/release/krl76/VeyonMacOS?label=download&color=0ea5e9)](https://github.com/krl76/VeyonMacOS/releases)
-[![Upstream Veyon](https://img.shields.io/badge/upstream-Veyon%204.11.6-blue)](https://github.com/veyon/veyon)
+[![Downloads](https://img.shields.io/github/downloads/krl76/VeyonMacOS/total?label=downloads&color=16a34a)](https://github.com/krl76/VeyonMacOS/releases)
+[![Upstream Veyon](https://img.shields.io/badge/upstream-Veyon%204.11.7-blue)](https://github.com/veyon/veyon)
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B%20(Apple%20Silicon)-black?logo=apple)](https://github.com/krl76/VeyonMacOS/releases)
 [![License: GPLv2+](https://img.shields.io/badge/license-GPLv2%2B-green.svg)](COPYING)
 
@@ -217,7 +218,7 @@ Contributions, bug reports, and feature requests are welcome in **English or Rus
 
 ## Architecture, Upstream Attribution & License
 
-This repository is an unofficial **community macOS port** based on official **[Veyon](https://github.com/veyon/veyon)** (`v4.11.6`), adding a native macOS platform plugin ([`plugins/platform/macos`](plugins/platform/macos)), built-in LAN network discovery, modern macOS theming, and native `.pkg`/`.dmg` packaging.
+This repository is an unofficial **community macOS port** based on official **[Veyon](https://github.com/veyon/veyon)** (`v4.11.7`), adding a native macOS platform plugin ([`plugins/platform/macos`](plugins/platform/macos)), built-in LAN network discovery, modern macOS theming, and native `.pkg`/`.dmg` packaging.
 
 - Original upstream project: **Veyon Solutions / Tobias Junghans** — [https://veyon.io/](https://veyon.io/)
 - Official Veyon documentation: [https://docs.veyon.io/](https://docs.veyon.io/)

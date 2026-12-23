@@ -9,7 +9,8 @@
 
 [![Build macOS Installers](https://github.com/krl76/VeyonMacOS/actions/workflows/macos.yml/badge.svg)](https://github.com/krl76/VeyonMacOS/actions/workflows/macos.yml)
 [![Latest Release](https://img.shields.io/github/v/release/krl76/VeyonMacOS?label=скачать&color=0ea5e9)](https://github.com/krl76/VeyonMacOS/releases)
-[![Upstream Veyon](https://img.shields.io/badge/upstream-Veyon%204.11.6-blue)](https://github.com/veyon/veyon)
+[![Downloads](https://img.shields.io/github/downloads/krl76/VeyonMacOS/total?label=скачиваний&color=16a34a)](https://github.com/krl76/VeyonMacOS/releases)
+[![Upstream Veyon](https://img.shields.io/badge/upstream-Veyon%204.11.7-blue)](https://github.com/veyon/veyon)
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B%20(Apple%20Silicon)-black?logo=apple)](https://github.com/krl76/VeyonMacOS/releases)
 [![License: GPLv2+](https://img.shields.io/badge/license-GPLv2%2B-green.svg)](COPYING)
 
@@ -207,4 +208,4 @@ cd VeyonMacOS
 
 ## Авторство и лицензия
 
-Проект является неофициальным **портом сообщества под macOS**, основанным на открытом исходном коде **[Veyon](https://github.com/veyon/veyon)** (`v4.11.6`, © Tobias Junghans / Veyon Solutions), и распространяется под лицензией **GNU General Public License v2.0 or later (GPLv2+)** — см. файл [COPYING](COPYING).
+Проект является неофициальным **портом сообщества под macOS**, основанным на открытом исходном коде **[Veyon](https://github.com/veyon/veyon)** (`v4.11.7`, © Tobias Junghans / Veyon Solutions), и распространяется под лицензией **GNU General Public License v2.0 or later (GPLv2+)** — см. файл [COPYING](COPYING).
