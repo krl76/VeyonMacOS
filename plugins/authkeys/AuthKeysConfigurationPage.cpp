@@ -19,7 +19,12 @@ AuthKeysConfigurationPage::AuthKeysConfigurationPage() :
 	ConfigurationPage(),
 	ui(new Ui::AuthKeysConfigurationPage),
 	m_authKeyTableModel(this),
+#ifdef Q_OS_MACOS
+	// Native macOS NSOpenPanel greys out .pem files when no UTI is registered for them
+	m_keyFilesFilter(tr("Key files (*.pem *.PEM);;All files (*)"))
+#else
 	m_keyFilesFilter(tr("Key files (*.pem)"))
+#endif
 {
 	ui->setupUi(this);
 
@@ -136,7 +141,13 @@ void AuthKeysConfigurationPage::importKey()
 {
 	const auto title = ui->importKey->text();
 
+#ifdef Q_OS_MACOS
+	// Use Qt's file dialog on macOS so .pem certificates are never greyed out by NSOpenPanel UTI filtering
+	const auto inputFile = QFileDialog::getOpenFileName(this, title, {}, m_keyFilesFilter,
+														nullptr, QFileDialog::DontUseNativeDialog);
+#else
 	const auto inputFile = QFileDialog::getOpenFileName(this, title, {}, m_keyFilesFilter);
+#endif
 	if (inputFile.isEmpty())
 	{
 		return;
