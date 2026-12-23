@@ -109,6 +109,8 @@ private:
 	// Header / toolbar controls
 	QComboBox* m_computerCombo = nullptr;
 	QCheckBox* m_applyToAllCheck = nullptr;
+	QCheckBox* m_downloadFromAllCheck = nullptr;
+	QCheckBox* m_groupByComputerCheck = nullptr;
 	QToolButton* m_toggleLocalPaneBtn = nullptr;
 	QToolButton* m_uploadBtn = nullptr;
 	QToolButton* m_downloadBtn = nullptr;

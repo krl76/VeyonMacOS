@@ -87,6 +87,10 @@ public:
 	{
 		m_collectedFilesGroupingMode = mode;
 	}
+	void setGroupingAttributes(const std::array<CollectedFilesGroupingAttribute, 3>& attributes)
+	{
+		m_collectedFilesGroupingAttributes = attributes;
+	}
 
 	QString collectSourceDirectory() const { return m_collectSourceDirectory; }
 	QString filePattern() const { return m_filePattern; }

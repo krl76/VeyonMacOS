@@ -384,34 +384,6 @@ void FileManagerWindow::setupUi()
 	auto* topBar = new QHBoxLayout();
 	topBar->setSpacing(8);
 
-	if (m_interfaces.size() > 1)
-	{
-		topBar->addWidget(new QLabel(fmText("ПК:", tr("Computer:")), central));
-		m_computerCombo = new QComboBox(central);
-		m_computerCombo->setMinimumWidth(180);
-		for (const auto& cci : m_interfaces)
-		{
-			QString label = cci->computer().displayName();
-			if (cci->userLoginName().isEmpty() == false)
-			{
-				label += QStringLiteral(" (%1)").arg(cci->userLoginName());
-			}
-			m_computerCombo->addItem(label);
-		}
-		connect(m_computerCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-				this, &FileManagerWindow::connectToComputer);
-		topBar->addWidget(m_computerCombo);
-
-		m_applyToAllCheck = new QCheckBox(
-			fmIsRu() ? QStringLiteral("Загружать на все %1 ПК").arg(m_interfaces.size())
-					 : tr("Upload to all %1 selected computers").arg(m_interfaces.size()),
-			central);
-		m_applyToAllCheck->setToolTip(
-			fmText("Если включено, файлы и папки при загрузке отправляются сразу на все выбранные компьютеры (путь относительно домашней папки).",
-				   tr("When enabled, files dropped or uploaded are sent to all selected computers using a Home-relative path.")));
-		topBar->addWidget(m_applyToAllCheck);
-	}
-
 	topBar->addStretch(1);
 
 	m_uploadBtn = new QToolButton(central);
@@ -471,6 +443,64 @@ void FileManagerWindow::setupUi()
 	topBar->addWidget(m_toggleLocalPaneBtn);
 
 	rootLayout->addLayout(topBar);
+
+	// Dedicated multi-PC bar when 2+ computers are selected (keeps toolbar spacious and un-clipped)
+	if (m_interfaces.size() > 1)
+	{
+		auto* multiBar = new QWidget(central);
+		multiBar->setObjectName(QStringLiteral("fmPathBar"));
+		auto* multiLayout = new QHBoxLayout(multiBar);
+		multiLayout->setContentsMargins(10, 5, 10, 5);
+		multiLayout->setSpacing(12);
+
+		multiLayout->addWidget(new QLabel(fmText("Активный ПК:", tr("Active PC:")), multiBar));
+		m_computerCombo = new QComboBox(multiBar);
+		m_computerCombo->setMinimumWidth(200);
+		for (const auto& cci : m_interfaces)
+		{
+			QString label = cci->computer().displayName();
+			if (cci->userLoginName().isEmpty() == false)
+			{
+				label += QStringLiteral(" (%1)").arg(cci->userLoginName());
+			}
+			m_computerCombo->addItem(label);
+		}
+		connect(m_computerCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+				this, &FileManagerWindow::connectToComputer);
+		multiLayout->addWidget(m_computerCombo);
+
+		m_applyToAllCheck = new QCheckBox(
+			fmIsRu() ? QStringLiteral("Загружать на все %1 ПК").arg(m_interfaces.size())
+					 : tr("Upload to all %1 PCs").arg(m_interfaces.size()),
+			multiBar);
+		m_applyToAllCheck->setToolTip(
+			fmText("Отправлять файлы/папки сразу на все выбранные компьютеры (относительно домашней папки).",
+				   tr("Upload files/folders to all selected computers using a Home-relative path.")));
+		multiLayout->addWidget(m_applyToAllCheck);
+
+		m_downloadFromAllCheck = new QCheckBox(
+			fmIsRu() ? QStringLiteral("Скачивать со всех %1 ПК").arg(m_interfaces.size())
+					 : tr("Download from all %1 PCs").arg(m_interfaces.size()),
+			multiBar);
+		m_downloadFromAllCheck->setToolTip(
+			fmText("Скачивать выбранные файлы/папки одновременно со всех выбранных компьютеров (по тому же пути).",
+				   tr("Download the selected files/folders from all selected computers simultaneously.")));
+		multiLayout->addWidget(m_downloadFromAllCheck);
+
+		m_groupByComputerCheck = new QCheckBox(
+			fmText("По подпапкам ПК", tr("Group by PC")),
+			multiBar);
+		m_groupByComputerCheck->setChecked(true);
+		m_groupByComputerCheck->setEnabled(false);
+		m_groupByComputerCheck->setToolTip(
+			fmText("Если включено — каждый ПК сохраняется в свою подпапку по имени компьютера. Если выключено — всё сливается в одну папку.",
+				   tr("When enabled, each PC is saved into its own subfolder named after the computer. When unchecked, files are merged into one folder.")));
+		connect(m_downloadFromAllCheck, &QCheckBox::toggled, m_groupByComputerCheck, &QWidget::setEnabled);
+		multiLayout->addWidget(m_groupByComputerCheck);
+
+		multiLayout->addStretch(1);
+		rootLayout->addWidget(multiBar);
+	}
 
 	// Error banner
 	m_errorBanner = new QLabel(central);
@@ -1162,7 +1192,25 @@ void FileManagerWindow::startNextDownloadJob()
 		QDir().mkpath(job.targetLocalDir);
 	}
 
-	ctrl->setInterfaces({m_activeInterface});
+	const bool downloadFromAll = (m_downloadFromAllCheck && m_downloadFromAllCheck->isChecked() && m_interfaces.size() > 1);
+	ComputerControlInterfaceList targets;
+	if (downloadFromAll)
+	{
+		for (const auto& cci : std::as_const(m_interfaces))
+		{
+			if (cci && cci->state() == ComputerControlInterface::State::Connected &&
+				cci->userLoginName().isEmpty() == false)
+			{
+				targets.append(cci);
+			}
+		}
+	}
+	else
+	{
+		targets.append(m_activeInterface);
+	}
+
+	ctrl->setInterfaces(targets);
 	if (ctrl->collections().isEmpty())
 	{
 		showErrorBanner(fmText("Удалённый компьютер не подключён или пользователь не вошёл в систему.",
@@ -1173,9 +1221,12 @@ void FileManagerWindow::startNextDownloadJob()
 		return;
 	}
 
+	// For multi-PC downloads, use a Home-relative path so every student PC resolves its own profile.
 	// On Windows agents, send native backslashes so even older 4.11.6/4.11.7 FileCollectWorker
 	// instances match their toNativeSeparators() file list instead of dropping all files.
-	QString effectiveSourceDir = job.sourceDir;
+	QString effectiveSourceDir = downloadFromAll
+									 ? RemoteFileSystemClient::normalizePathRelativeToHome(job.sourceDir, m_remoteStdPaths)
+									 : job.sourceDir;
 	if (m_remoteStdPaths.isWindows)
 	{
 		effectiveSourceDir.replace(QLatin1Char('/'), QLatin1Char('\\'));
@@ -1183,23 +1234,40 @@ void FileManagerWindow::startNextDownloadJob()
 
 	ctrl->setCollectionName({});
 	ctrl->setCollectionDirectory(FileCollectController::CollectionDirectory::DestinationDirectory);
-	ctrl->setGroupingMode(FileCollectController::CollectedFilesGroupingMode::None);
+	if (downloadFromAll && m_groupByComputerCheck && m_groupByComputerCheck->isChecked())
+	{
+		// Group by computer name (DeviceName) so identical classroom logins like "KiberONE" never collide.
+		ctrl->setGroupingAttributes({
+			FileCollectController::CollectedFilesGroupingAttribute::DeviceName,
+			FileCollectController::CollectedFilesGroupingAttribute::None,
+			FileCollectController::CollectedFilesGroupingAttribute::None,
+		});
+		ctrl->setGroupingMode(FileCollectController::CollectedFilesGroupingMode::CreateSubdirectories);
+	}
+	else
+	{
+		ctrl->setGroupingMode(FileCollectController::CollectedFilesGroupingMode::None);
+	}
 	ctrl->setDestinationDirectory(job.targetLocalDir);
 	ctrl->setCollectSourceDirectory(effectiveSourceDir);
 	ctrl->setFilePattern(job.pattern);
 	ctrl->setSubfolderHandling(job.subfolderMode);
 
+	const QString suffix = downloadFromAll
+							   ? (fmIsRu() ? QStringLiteral(" (%1 ПК)").arg(targets.size())
+										   : QStringLiteral(" (%1 PCs)").arg(targets.size()))
+							   : QString{};
 	if (m_downloadJobTotal > 1)
 	{
 		m_transferLabel->setText(fmIsRu()
-			? QStringLiteral("Скачивание (%1/%2): %3…").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label)
-			: tr("Downloading (%1/%2): %3...").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label));
+			? QStringLiteral("Скачивание (%1/%2): %3%4…").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label, suffix)
+			: tr("Downloading (%1/%2): %3%4...").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label, suffix));
 	}
 	else
 	{
 		m_transferLabel->setText(fmIsRu()
-			? QStringLiteral("Скачивание: %1…").arg(job.label)
-			: tr("Downloading %1...").arg(job.label));
+			? QStringLiteral("Скачивание: %1%2…").arg(job.label, suffix)
+			: tr("Downloading %1%2...").arg(job.label, suffix));
 	}
 
 	ctrl->start();
