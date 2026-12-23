@@ -58,6 +58,9 @@ FileTransferDialog::FileTransferDialog(FileTransferController* controller,
 		ui->clearFilesButton->setText(QStringLiteral("Очистить"));
 		ui->presetDestinationButton->setText(QStringLiteral("Папки ▾"));
 		ui->presetDestinationButton->setToolTip(QStringLiteral("Быстрый выбор стандартной папки на компьютерах учеников"));
+		ui->browseDestinationDirectoryButton->setToolTip(QStringLiteral("Выбрать папку на удалённом компьютере"));
+		ui->label->setText(QStringLiteral("Папка назначения на компьютерах учеников:"));
+		ui->destinationDirectoryEdit->setPlaceholderText(QStringLiteral("Относительный (Desktop/), абсолютный (C:\\TMP) или пусто — по умолчанию"));
 	}
 	else
 	{
@@ -180,12 +183,8 @@ void FileTransferDialog::accept()
 		flags |= FileTransferController::OverwriteExistingFiles;
 	}
 
-	// Set custom destination directory if provided
-	const auto destDir = ui->destinationDirectoryEdit->text().trimmed();
-	if (destDir.isEmpty() == false)
-	{
-		m_controller->setDestinationDirectory(destDir);
-	}
+	// Always sync destination directory so clearing it resets back to default
+	m_controller->setDestinationDirectory(ui->destinationDirectoryEdit->text().trimmed());
 
 	m_controller->setFlags(flags);
 	m_controller->start();

@@ -57,8 +57,18 @@ private:
 	void updateRemoteSidebar();
 
 	// File operations
+	struct DownloadJob
+	{
+		QString sourceDir;
+		QString pattern;
+		QString targetLocalDir;
+		FileCollectController::SubfolderHandling subfolderMode = FileCollectController::SubfolderHandling::NonRecursive;
+		QString label;
+	};
+
 	void uploadLocalPaths(const QStringList& localPaths, const QString& targetRemoteDir);
 	void downloadRemotePaths(const QStringList& remotePaths, const QString& targetLocalDir);
+	void startNextDownloadJob();
 	void uploadSelectedLocal();
 	void downloadSelectedRemote();
 	void createRemoteFolder();
@@ -90,6 +100,10 @@ private:
 	QStack<QString> m_forwardHistory;
 	bool m_initialRemoteNavDone = false;
 	bool m_transferActive = false;
+	bool m_downloadInProgress = false;
+	QList<DownloadJob> m_downloadQueue;
+	int m_downloadJobIndex = 0;
+	int m_downloadJobTotal = 0;
 	QString m_lastUploadRemoteDir;
 
 	// Header / toolbar controls

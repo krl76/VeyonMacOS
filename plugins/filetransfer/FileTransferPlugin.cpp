@@ -140,7 +140,6 @@ bool FileTransferPlugin::startFeature(VeyonMasterInterface& master, const Featur
 			m_lastFileTransferSourceDirectory = VeyonCore::filesystem().expandPath(m_configuration.fileTransferDefaultSourceDirectory());
 		}
 
-#ifdef Q_OS_MACOS
 		if (m_fileTransferController == nullptr)
 		{
 			m_fileTransferController = new FileTransferController(this);
@@ -168,26 +167,6 @@ bool FileTransferPlugin::startFeature(VeyonMasterInterface& master, const Featur
 		connect(dialog, &QDialog::finished, dialog, &QDialog::deleteLater);
 		dialog->open();
 		return true;
-#else
-		const auto files = QFileDialog::getOpenFileNames(master.mainWindow(),
-														 tr("Select one or more files to transfer"),
-														 m_lastFileTransferSourceDirectory);
-
-		if (files.isEmpty() == false)
-		{
-			config.setLastFileTransferSourceDirectory(QFileInfo(files.first()).absolutePath());
-
-			if (controlFeature(feature.uid(), Operation::Initialize,
-							   {{argToString(Argument::Files), files}}, computerControlInterfaces))
-			{
-				auto dialog = new FileTransferDialog(m_fileTransferController, master.mainWindow());
-				connect(dialog, &QDialog::finished, dialog, &QDialog::deleteLater);
-				dialog->open();
-			}
-		}
-
-		return true;
-#endif
 	}
 
 	if (feature == m_collectFilesFeature)

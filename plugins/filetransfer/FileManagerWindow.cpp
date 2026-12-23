@@ -32,6 +32,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
@@ -185,13 +186,35 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 	if (auto* collectCtrl = m_plugin->fileCollectController())
 	{
 		connect(collectCtrl, &FileCollectController::overallProgressChanged, this, [this, collectCtrl]() {
-			if (m_transferActive)
+			if (m_transferActive && m_downloadInProgress)
+			{
+				const int total = qMax(1, m_downloadJobTotal);
+				const int done = qMax(0, m_downloadJobIndex - 1);
+				const int overall = (done * 100 + collectCtrl->overallProgress()) / total;
+				m_transferProgress->setValue(qBound(0, overall, 100));
+			}
+			else if (m_transferActive)
 			{
 				m_transferProgress->setValue(collectCtrl->overallProgress());
 			}
 		});
 		connect(collectCtrl, &FileCollectController::finished, this, [this]() {
-			if (m_transferActive)
+			if (m_transferActive && m_downloadInProgress)
+			{
+				if (m_downloadQueue.isEmpty() == false)
+				{
+					// Brief delay so the remote server finishes stopping the previous collect worker
+					QTimer::singleShot(150, this, &FileManagerWindow::startNextDownloadJob);
+					return;
+				}
+
+				m_downloadInProgress = false;
+				m_downloadJobIndex = 0;
+				m_downloadJobTotal = 0;
+				setTransferBusy(false);
+				m_statusLabel->setText(tr("Download finished."));
+			}
+			else if (m_transferActive)
 			{
 				setTransferBusy(false);
 				m_statusLabel->setText(tr("Download finished."));
@@ -201,7 +224,23 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 
 	if (m_interfaces.isEmpty() == false)
 	{
-		connectToComputer(0);
+		int initialIndex = 0;
+		for (int i = 0; i < m_interfaces.size(); ++i)
+		{
+			const auto& cci = m_interfaces.at(i);
+			if (cci && cci->state() == ComputerControlInterface::State::Connected &&
+				cci->userLoginName().isEmpty() == false)
+			{
+				initialIndex = i;
+				break;
+			}
+		}
+		if (m_computerCombo)
+		{
+			QSignalBlocker blocker(m_computerCombo);
+			m_computerCombo->setCurrentIndex(initialIndex);
+		}
+		connectToComputer(initialIndex);
 	}
 	else
 	{
@@ -569,6 +608,10 @@ void FileManagerWindow::setupUi()
 	m_transferProgress->setRange(0, 100);
 	m_cancelTransferBtn = new QPushButton(tr("Cancel"), m_transferBar);
 	connect(m_cancelTransferBtn, &QPushButton::clicked, this, [this]() {
+		m_downloadQueue.clear();
+		m_downloadInProgress = false;
+		m_downloadJobIndex = 0;
+		m_downloadJobTotal = 0;
 		if (auto* t = m_plugin->fileTransferController(); t && t->isRunning())
 		{
 			t->stop();
@@ -886,6 +929,33 @@ void FileManagerWindow::uploadLocalPaths(const QStringList& localPaths, const QS
 
 
 
+namespace {
+bool findRemoteEntryRecursive(const RemoteFileSystemModel* model,
+							  const QString& targetPath,
+							  RemoteFileSystem::Entry& outEntry,
+							  const QModelIndex& parent = {})
+{
+	const int rows = model->rowCount(parent);
+	for (int row = 0; row < rows; ++row)
+	{
+		const QModelIndex idx = model->index(row, 0, parent);
+		const auto entry = model->entryForIndex(idx);
+		if (entry.path == targetPath)
+		{
+			outEntry = entry;
+			return true;
+		}
+		if (entry.isDir && model->hasChildren(idx) && findRemoteEntryRecursive(model, targetPath, outEntry, idx))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+}
+
+
+
 void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, const QString& targetLocalDir)
 {
 	if (remotePaths.isEmpty() || targetLocalDir.isEmpty() || m_activeInterface.isNull())
@@ -904,58 +974,137 @@ void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, cons
 		return;
 	}
 
-	// Determine common source directory and file pattern (or whole directory if a single folder was dragged)
-	QString sourceDir;
-	QString pattern;
-	auto subfolderMode = FileCollectController::SubfolderHandling::NonRecursive;
+	// Build sequential download jobs so single folders, multiple folders, and mixed
+	// file+folder selections all preserve folder names and download recursively.
+	QList<DownloadJob> jobs;
+	QHash<QString, QStringList> filesByParent;
+	QStringList parentOrder;
 
-	if (remotePaths.size() == 1)
+	for (const auto& path : remotePaths)
 	{
-		const QString p = remotePaths.first();
-		// Check if it's a directory in the model
-		bool isDir = false;
-		const auto selectedRows = m_remoteTreeView->selectionModel()->selectedRows();
-		for (const auto& proxyIdx : selectedRows)
+		if (path.isEmpty() || path == RemoteFileSystem::virtualDrivesPath())
 		{
-			const auto e = m_remoteModel->entryForIndex(m_remoteProxy->mapToSource(proxyIdx));
-			if (e.path == p)
-			{
-				isDir = e.isDir;
-				break;
-			}
+			continue;
 		}
+
+		RemoteFileSystem::Entry entry;
+		const bool found = findRemoteEntryRecursive(m_remoteModel, path, entry);
+		const bool isDir = found ? entry.isNavigableFolder() : false;
+		const QString name = (found && entry.name.isEmpty() == false)
+								 ? entry.name
+								 : RemoteFileSystemClient::fileName(path);
+
 		if (isDir)
 		{
-			sourceDir = p;
-			pattern.clear();
-			subfolderMode = FileCollectController::SubfolderHandling::Recursive;
+			DownloadJob job;
+			job.sourceDir = path;
+			job.pattern.clear();
+			job.targetLocalDir = QDir(targetLocalDir).filePath(name);
+			job.subfolderMode = FileCollectController::SubfolderHandling::Recursive;
+			job.label = name;
+			jobs.append(job);
 		}
 		else
 		{
-			sourceDir = RemoteFileSystemClient::parentPath(p, m_remoteStdPaths);
-			pattern = RemoteFileSystemClient::fileName(p);
+			const QString parentDir = RemoteFileSystemClient::parentPath(path, m_remoteStdPaths);
+			if (filesByParent.contains(parentDir) == false)
+			{
+				parentOrder.append(parentDir);
+			}
+			filesByParent[parentDir].append(name);
 		}
 	}
-	else
+
+	for (const auto& parentDir : std::as_const(parentOrder))
 	{
-		sourceDir = RemoteFileSystemClient::parentPath(remotePaths.first(), m_remoteStdPaths);
-		QStringList names;
-		for (const auto& p : remotePaths)
+		const auto& fileNames = filesByParent.value(parentDir);
+		if (fileNames.isEmpty())
 		{
-			names.append(RemoteFileSystemClient::fileName(p));
+			continue;
 		}
-		pattern = names.join(QLatin1Char(';'));
+		DownloadJob job;
+		job.sourceDir = parentDir;
+		job.pattern = fileNames.join(QLatin1Char(';'));
+		job.targetLocalDir = targetLocalDir;
+		job.subfolderMode = FileCollectController::SubfolderHandling::NonRecursive;
+		job.label = (fileNames.size() == 1) ? fileNames.constFirst() : tr("%1 files").arg(fileNames.size());
+		jobs.append(job);
+	}
+
+	if (jobs.isEmpty())
+	{
+		return;
+	}
+
+	m_downloadQueue = std::move(jobs);
+	m_downloadJobIndex = 0;
+	m_downloadJobTotal = m_downloadQueue.size();
+	m_downloadInProgress = true;
+
+	setTransferBusy(true, tr("Downloading to %1...").arg(targetLocalDir));
+	startNextDownloadJob();
+}
+
+
+
+void FileManagerWindow::startNextDownloadJob()
+{
+	if (m_downloadInProgress == false || m_downloadQueue.isEmpty() || m_activeInterface.isNull())
+	{
+		m_downloadInProgress = false;
+		m_downloadQueue.clear();
+		m_downloadJobIndex = 0;
+		m_downloadJobTotal = 0;
+		setTransferBusy(false);
+		return;
+	}
+
+	auto* ctrl = m_plugin->fileCollectController();
+	if (ctrl == nullptr)
+	{
+		m_downloadInProgress = false;
+		m_downloadQueue.clear();
+		setTransferBusy(false);
+		return;
+	}
+
+	const DownloadJob job = m_downloadQueue.takeFirst();
+	m_downloadJobIndex++;
+
+	if (job.subfolderMode == FileCollectController::SubfolderHandling::Recursive)
+	{
+		QDir().mkpath(job.targetLocalDir);
 	}
 
 	ctrl->setInterfaces({m_activeInterface});
+	if (ctrl->collections().isEmpty())
+	{
+		showErrorBanner(tr("The remote computer is not connected or no user is logged in."));
+		m_downloadQueue.clear();
+		m_downloadInProgress = false;
+		setTransferBusy(false);
+		return;
+	}
+
 	ctrl->setCollectionName({});
 	ctrl->setGroupingMode(FileCollectController::CollectedFilesGroupingMode::None);
-	ctrl->setDestinationDirectory(targetLocalDir);
-	ctrl->setCollectSourceDirectory(sourceDir);
-	ctrl->setFilePattern(pattern);
-	ctrl->setSubfolderHandling(subfolderMode);
+	ctrl->setDestinationDirectory(job.targetLocalDir);
+	ctrl->setCollectSourceDirectory(job.sourceDir);
+	ctrl->setFilePattern(job.pattern);
+	ctrl->setSubfolderHandling(job.subfolderMode);
 
-	setTransferBusy(true, tr("Downloading to %1...").arg(targetLocalDir));
+	if (m_downloadJobTotal > 1)
+	{
+		m_transferLabel->setText(tr("Downloading (%1/%2): %3...")
+									 .arg(m_downloadJobIndex)
+									 .arg(m_downloadJobTotal)
+									 .arg(job.label));
+	}
+	else
+	{
+		m_transferLabel->setText(tr("Downloading %1...").arg(job.label));
+	}
+
 	ctrl->start();
 }
 

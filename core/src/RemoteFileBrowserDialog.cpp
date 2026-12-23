@@ -131,7 +131,24 @@ RemoteFileBrowserDialog::RemoteFileBrowserDialog(const ComputerControlInterfaceL
 
 	if (m_interfaces.isEmpty() == false)
 	{
-		connectToComputer(0);
+		// Prefer the first connected computer with a logged-in user instead of blindly using index 0
+		int initialIndex = 0;
+		for (int i = 0; i < m_interfaces.size(); ++i)
+		{
+			const auto& cci = m_interfaces.at(i);
+			if (cci && cci->state() == ComputerControlInterface::State::Connected &&
+				cci->userLoginName().isEmpty() == false)
+			{
+				initialIndex = i;
+				break;
+			}
+		}
+		if (m_computerCombo)
+		{
+			QSignalBlocker blocker(m_computerCombo);
+			m_computerCombo->setCurrentIndex(initialIndex);
+		}
+		connectToComputer(initialIndex);
 	}
 	else
 	{
@@ -498,8 +515,9 @@ void RemoteFileBrowserDialog::updateSelectionState()
 				chosenDir = entry.path;
 			}
 		}
-		m_selectedDirectory = formatOutputPath(chosenDir);
-		m_okButton->setEnabled(chosenDir.isEmpty() == false);
+		const bool isVirtualRoot = (chosenDir == RemoteFileSystem::virtualDrivesPath());
+		m_selectedDirectory = isVirtualRoot ? QString{} : formatOutputPath(chosenDir);
+		m_okButton->setEnabled(chosenDir.isEmpty() == false && isVirtualRoot == false);
 		return;
 	}
 
