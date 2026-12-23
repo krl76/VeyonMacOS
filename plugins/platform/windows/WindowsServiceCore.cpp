@@ -3,8 +3,13 @@
 
 #include <windows.h>
 
-#include <QElapsedTimer>
+#include <wtsapi32.h>
 
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFileInfo>
+
+#include "Filesystem.h"
 #include "WindowsServiceCore.h"
 #include "SasEventListener.h"
 #include "WindowsCoreFunctions.h"
@@ -55,8 +60,10 @@ bool WindowsServiceCore::runAsService()
 	static const std::array<SERVICE_TABLE_ENTRY, 2> dispatchTable = {{{m_name.get(), serviceMainStatic},
 																	  {nullptr, nullptr}}};
 
-	WindowsInputDeviceFunctions::checkInterceptionInstallation();
-
+	// do not perform any potentially long-running tasks here (e.g. checking the interception
+	// driver installation) as the service control manager kills the service if it does not call
+	// StartServiceCtrlDispatcher() within ServicesPipeTimeout (30 s by default) - the
+	// interception driver check is therefore deferred to manageServerInstances()
 	if (!StartServiceCtrlDispatcher(dispatchTable.data()))
 	{
 		vCritical() << "StartServiceCtrlDispatcher failed.";
@@ -70,6 +77,12 @@ bool WindowsServiceCore::runAsService()
 
 void WindowsServiceCore::manageServerInstances()
 {
+	// the service is fully up and running at this point so we can perform potentially
+	// long-running tasks such as checking and (re)installing the interception driver
+	WindowsInputDeviceFunctions::checkInterceptionInstallation();
+
+	terminateOrphanedServers();
+
 	m_serverShutdownEvent = CreateEvent(nullptr, false, false, L"Global\\SessionEventVeyon");
 	ResetEvent(m_serverShutdownEvent);
 
@@ -83,6 +96,61 @@ void WindowsServiceCore::manageServerInstances()
 	}
 
 	CloseHandle(m_serverShutdownEvent);
+}
+
+
+
+void WindowsServiceCore::terminateOrphanedServers()
+{
+	// server instances still running at this point have been started by a previous service instance which
+	// terminated abnormally (e.g. crashed or got killed) - they still occupy resources such as the
+	// FeatureWorkerManager port, causing each server started by this service instance to fail immediately
+	const auto serverFilePath = QDir::toNativeSeparators(VeyonCore::filesystem().serverFilePath());
+	const auto serverFileName = QFileInfo(serverFilePath).fileName();
+
+	PWTS_PROCESS_INFO processInfo = nullptr;
+	DWORD processCount = 0;
+
+	if (WTSEnumerateProcesses(WTS_CURRENT_SERVER_HANDLE, 0, 1, &processInfo, &processCount) == false)
+	{
+		vWarning() << "failed to enumerate processes" << GetLastError();
+		return;
+	}
+
+	QList<DWORD> orphanedServerProcessIds;
+
+	for (DWORD i = 0; i < processCount; ++i)
+	{
+		const auto processId = processInfo[i].ProcessId;
+		if (processId == 0 || processId == GetCurrentProcessId() ||
+			serverFileName.compare(QString::fromWCharArray(processInfo[i].pProcessName), Qt::CaseInsensitive) != 0)
+		{
+			continue;
+		}
+
+		SmartHandle processHandle{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId)};
+		if (!processHandle)
+		{
+			continue;
+		}
+
+		std::array<wchar_t, MAX_PATH + 1> imageFilePath{};
+		auto imageFilePathLength = DWORD(imageFilePath.size());
+		if (QueryFullProcessImageNameW(processHandle.get(), 0, imageFilePath.data(), &imageFilePathLength) &&
+			serverFilePath.compare(QString::fromWCharArray(imageFilePath.data(), int(imageFilePathLength)),
+								   Qt::CaseInsensitive) == 0)
+		{
+			orphanedServerProcessIds.append(processId);
+		}
+	}
+
+	WTSFreeMemory(processInfo);
+
+	for (const auto processId : std::as_const(orphanedServerProcessIds))
+	{
+		vWarning() << "terminating orphaned server process" << processId;
+		WindowsCoreFunctions::terminateProcess(processId);
+	}
 }
 
 

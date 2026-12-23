@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QCoreApplication>
+#include <QGuiApplication>
+
 #include "InputBlockHelper.h"
 #include "LinuxInputDeviceFunctions.h"
 #include "LinuxKeyboardShortcutTrapper.h"
@@ -65,10 +68,29 @@ KeyboardShortcutTrapper* LinuxInputDeviceFunctions::createKeyboardShortcutTrappe
 
 
 
+// the X server of the session is only touched by a process displaying on it through Qt's xcb platform
+// (never e.g. by tests with the offscreen platform, which would otherwise disable the screen saver or
+// clear the key map of the developer's desktop, or by a Wayland client through XWayland)
+static bool usesX11Display()
+{
+	return qobject_cast<QGuiApplication*>(QCoreApplication::instance()) &&
+		QGuiApplication::platformName() == QLatin1String("xcb");
+}
+
+
+
 void LinuxInputDeviceFunctions::setEmptyKeyMapTable()
 {
+	if (usesX11Display() == false)
+	{
+		return;
+	}
+
 	if (m_origKeyTable)
+	{
 		XFree(m_origKeyTable);
+		m_origKeyTable = nullptr;
+	}
 
 	auto display = XOpenDisplay(nullptr);
 	if (display == nullptr)
@@ -97,13 +119,24 @@ void LinuxInputDeviceFunctions::setEmptyKeyMapTable()
 
 void LinuxInputDeviceFunctions::restoreKeyMapTable()
 {
+	// nothing to restore if the key map was not changed (e.g. not an X11 display)
+	if (m_origKeyTable == nullptr)
+	{
+		return;
+	}
+
 	Display* display = XOpenDisplay(nullptr);
-
-	XChangeKeyboardMapping(display, m_keyCodeMin, m_keySymsPerKeyCode,
-						   static_cast<::KeySym*>(m_origKeyTable), m_keyCodeCount);
-
-	XFlush(display);
-	XCloseDisplay(display);
+	if (display == nullptr)
+	{
+		vCritical() << "cannot open X display";
+	}
+	else
+	{
+		XChangeKeyboardMapping(display, m_keyCodeMin, m_keySymsPerKeyCode,
+							   static_cast<::KeySym*>(m_origKeyTable), m_keyCodeCount);
+		XFlush(display);
+		XCloseDisplay(display);
+	}
 
 	XFree(m_origKeyTable);
 	m_origKeyTable = nullptr;

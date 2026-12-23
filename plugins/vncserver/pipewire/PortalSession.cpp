@@ -6,6 +6,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusReply>
 #include <QDBusObjectPath>
+#include <QDBusServiceWatcher>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusUnixFileDescriptor>
@@ -35,6 +36,11 @@ static const auto RemoteDesktopInterface = QStringLiteral("org.freedesktop.porta
 static const auto ScreenCastInterface = QStringLiteral("org.freedesktop.portal.ScreenCast");
 static const auto SessionInterface = QStringLiteral("org.freedesktop.portal.Session");
 static const auto MutterRemoteDesktopService = QStringLiteral("org.gnome.Mutter.RemoteDesktop");
+
+// the bus itself
+static const auto BusService = QStringLiteral("org.freedesktop.DBus");
+static const auto BusObjectPath = QStringLiteral("/org/freedesktop/DBus");
+static const auto BusInterface = QStringLiteral("org.freedesktop.DBus");
 
 namespace {
 
@@ -66,6 +72,70 @@ QDBusConnection PortalSession::portalConnection()
 
 
 
+bool PortalSession::isPortalAnswer(const QDBusMessage& reply)
+{
+	if (reply.type() != QDBusMessage::ErrorMessage)
+	{
+		return true;
+	}
+
+	// errors a portal instance sends itself; all others come from the bus (e.g. NameHasNoOwner for
+	// a gone instance) or from Qt (e.g. NoReply, Disconnected)
+	static const QStringList portalErrors{
+		QStringLiteral("org.freedesktop.DBus.Error.UnknownMethod"),
+		QStringLiteral("org.freedesktop.DBus.Error.UnknownObject"),
+		QStringLiteral("org.freedesktop.DBus.Error.UnknownInterface"),
+		QStringLiteral("org.freedesktop.DBus.Error.InvalidArgs"),
+	};
+
+	return reply.errorName().startsWith(QLatin1String("org.freedesktop.portal.Error.")) ||
+		   portalErrors.contains(reply.errorName());
+}
+
+
+
+QString PortalSession::portalInstance(const QDeadlineTimer& deadline, QString& error)
+{
+	// both calls go to the bus, not to the portal, so Register() stays the first call any portal
+	// instance receives from this connection; the unique name can't be taken from the reply of
+	// Register() since QDBusMessage::service() is empty for replies (Qt >= 6.7)
+	const auto remainingTime = [&deadline]() { return int(qMax<qint64>(1, deadline.remainingTime())); };
+
+	// best effort: starts the portal through the bus (D-Bus or systemd activation) if needed, but
+	// fails for a running portal without activation file on this bus, e.g. one started by hand
+	auto start = QDBusMessage::createMethodCall(BusService, BusObjectPath, BusInterface,
+												QStringLiteral("StartServiceByName"));
+	start << PortalService << 0U;
+	const auto startReply = m_sessionBus.call(start, QDBus::Block, remainingTime());
+
+	auto getOwner = QDBusMessage::createMethodCall(BusService, BusObjectPath, BusInterface,
+												   QStringLiteral("GetNameOwner"));
+	getOwner << PortalService;
+	if (deadline.hasExpired())
+	{
+		error = QStringLiteral("no answer of the bus in time");
+		return {};
+	}
+	const auto ownerReply = m_sessionBus.call(getOwner, QDBus::Block, remainingTime());
+	const auto owner = ownerReply.arguments().value(0).toString();
+
+	if (ownerReply.type() == QDBusMessage::ErrorMessage || owner.startsWith(QLatin1Char(':')) == false)
+	{
+		error = ownerReply.type() == QDBusMessage::ErrorMessage ?
+					QStringLiteral("%1 (%2)").arg(ownerReply.errorMessage(), ownerReply.errorName()) :
+					QStringLiteral("no unique name");
+		if (startReply.type() == QDBusMessage::ErrorMessage)
+		{
+			error += QStringLiteral(", activation: %1 (%2)").arg(startReply.errorMessage(), startReply.errorName());
+		}
+		return {};
+	}
+
+	return owner;
+}
+
+
+
 bool PortalSession::registerHostAppId()
 {
 	const auto appId = QGuiApplication::desktopFileName();
@@ -75,31 +145,44 @@ bool PortalSession::registerHostAppId()
 		return true;
 	}
 
-	// exported on the same object as all portal interfaces; the only call which may start the
-	// portal, see portalCall()
-	auto call = QDBusMessage::createMethodCall(PortalService, PortalObjectPath,
+	// one time budget for the bus calls and the registration
+	const QDeadlineTimer deadline(RegistryCallTimeout);
+
+	// the portal instance all calls of this start are addressed to
+	QString error;
+	const auto instance = portalInstance(deadline, error);
+	if (instance.isEmpty())
+	{
+		vWarning() << "xdg-desktop-portal not reachable for registering app ID" << appId << ":" << error;
+		return false;
+	}
+
+	if (deadline.hasExpired())
+	{
+		vWarning() << "xdg-desktop-portal not reachable for registering app ID" << appId << ": no time left";
+		return false;
+	}
+
+	// exported on the same object as all portal interfaces, see portalCall()
+	auto call = QDBusMessage::createMethodCall(instance, PortalObjectPath,
 											   QStringLiteral("org.freedesktop.host.portal.Registry"),
 											   QStringLiteral("Register"));
 	call << appId << QVariantMap{};
+	call.setAutoStartService(false);
 
-	const auto reply = m_sessionBus.call(call, QDBus::Block, RegistryCallTimeout);
+	const auto reply = m_sessionBus.call(call, QDBus::Block, int(qMax<qint64>(1, deadline.remainingTime())));
 	const auto errorName = reply.errorName();
 
-	// the portal is not (yet) reachable: no other call may come first, so the session must wait
-	if (reply.type() == QDBusMessage::ErrorMessage &&
-		(errorName == QLatin1String("org.freedesktop.DBus.Error.NoReply") ||
-		 errorName == QLatin1String("org.freedesktop.DBus.Error.Timeout") ||
-		 errorName == QLatin1String("org.freedesktop.DBus.Error.ServiceUnknown") ||
-		 errorName == QLatin1String("org.freedesktop.DBus.Error.NameHasNoOwner")))
+	// the portal does not reply (e.g. still starting) or the instance is gone already: no other
+	// call may come first, so the session must wait
+	if (isPortalAnswer(reply) == false)
 	{
-		vWarning() << "xdg-desktop-portal not reachable for registering app ID" << appId << ":"
+		vWarning() << "xdg-desktop-portal not reachable for registering app ID" << appId << ":" << errorName
 				   << reply.errorMessage();
 		return false;
 	}
 
-	// the unique name of the portal instance which answered (an error of the bus itself comes
-	// from org.freedesktop.DBus)
-	m_portalInstance = reply.service().startsWith(QLatin1Char(':')) ? reply.service() : QString();
+	m_portalInstance = instance;
 
 	if (reply.type() != QDBusMessage::ErrorMessage)
 	{
@@ -130,6 +213,32 @@ bool PortalSession::registerHostAppId()
 
 
 
+void PortalSession::onPortalInstanceUnregistered(const QString& service)
+{
+	// may be delivered after a later start registered with another instance
+	if (service != m_portalInstance)
+	{
+		return;
+	}
+
+	switch (m_state)
+	{
+	case State::CreatingSession:
+	case State::SelectingDevices:
+	case State::SelectingSources:
+	case State::Starting:
+		vWarning() << "xdg-desktop-portal went away while starting the session";
+		close();
+		setState(State::Failed);
+		Q_EMIT failed();
+		break;
+	default:
+		break;
+	}
+}
+
+
+
 QDBusMessage PortalSession::portalCall(const QString& path, const QString& interface, const QString& method,
 									   const QVariantList& arguments) const
 {
@@ -155,6 +264,11 @@ PortalSession::PortalSession(bool persistRestoreToken, QObject* parent) :
 		setState(State::Failed);
 		Q_EMIT failed();
 	});
+
+	// a pending call to a gone portal instance fails, but nothing ends the wait for its Response
+	m_portalInstanceWatcher = new QDBusServiceWatcher({}, m_sessionBus, QDBusServiceWatcher::WatchForUnregistration, this);
+	connect(m_portalInstanceWatcher, &QDBusServiceWatcher::serviceUnregistered, this,
+			&PortalSession::onPortalInstanceUnregistered);
 
 	// xdg-desktop-portal derives the app ID from the process behind the unique name of the
 	// calling connection: from its systemd unit/scope (sd_pid_get_user_unit(), "app-<id>-*.scope")
@@ -223,6 +337,7 @@ void PortalSession::start()
 		Q_EMIT failed();
 		return;
 	}
+	m_portalInstanceWatcher->setWatchedServices(m_portalInstance.isEmpty() ? QStringList{} : QStringList{m_portalInstance});
 
 	// a failed session may still be open at the portal
 	close();
@@ -283,9 +398,14 @@ void PortalSession::createSession()
 	auto call = m_sessionBus.asyncCall(
 		portalCall(PortalObjectPath, RemoteDesktopInterface, QStringLiteral("CreateSession"), {options}));
 	auto* watcher = new QDBusPendingCallWatcher(call, this);
-	connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
+	connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, requestState = m_state](QDBusPendingCallWatcher* w) {
 		w->deleteLater();
 		QDBusPendingReply<QDBusObjectPath> reply = *w;
+		// the start failed already (e.g. the portal instance went away) or a later one is running
+		if (m_state != requestState)
+		{
+			return;
+		}
 		if (reply.isError())
 		{
 			vCritical() << "CreateSession call failed:" << reply.error().message();
@@ -319,9 +439,14 @@ void PortalSession::selectDevices()
 
 	auto call = m_sessionBus.asyncCall(portalCall(PortalObjectPath, RemoteDesktopInterface, QStringLiteral("SelectDevices"),
 												  {QVariant::fromValue(QDBusObjectPath(m_sessionHandle)), options}));
-	connect(new QDBusPendingCallWatcher(call, this), &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
+	connect(new QDBusPendingCallWatcher(call, this), &QDBusPendingCallWatcher::finished, this, [this, requestState = m_state](QDBusPendingCallWatcher* w) {
 		w->deleteLater();
 		QDBusPendingReply<QDBusObjectPath> reply = *w;
+		// the start failed already (e.g. the portal instance went away) or a later one is running
+		if (m_state != requestState)
+		{
+			return;
+		}
 		if (reply.isError())
 		{
 			vCritical() << "SelectDevices call failed:" << reply.error().message();
@@ -353,9 +478,14 @@ void PortalSession::selectSources()
 	auto call = m_sessionBus.asyncCall(portalCall(PortalObjectPath, ScreenCastInterface, QStringLiteral("SelectSources"),
 												  {QVariant::fromValue(QDBusObjectPath(m_sessionHandle)), options}));
 	auto* watcher = new QDBusPendingCallWatcher(call, this);
-	connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
+	connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, requestState = m_state](QDBusPendingCallWatcher* w) {
 		w->deleteLater();
 		QDBusPendingReply<QDBusObjectPath> reply = *w;
+		// the start failed already (e.g. the portal instance went away) or a later one is running
+		if (m_state != requestState)
+		{
+			return;
+		}
 		if (reply.isError())
 		{
 			vCritical() << "SelectSources call failed:" << reply.error().message();
@@ -383,9 +513,14 @@ void PortalSession::startSession()
 	auto call = m_sessionBus.asyncCall(portalCall(PortalObjectPath, RemoteDesktopInterface, QStringLiteral("Start"),
 												  {QVariant::fromValue(QDBusObjectPath(m_sessionHandle)), QString(), options}));
 	auto* watcher = new QDBusPendingCallWatcher(call, this);
-	connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
+	connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, requestState = m_state](QDBusPendingCallWatcher* w) {
 		w->deleteLater();
 		QDBusPendingReply<QDBusObjectPath> reply = *w;
+		// the start failed already (e.g. the portal instance went away) or a later one is running
+		if (m_state != requestState)
+		{
+			return;
+		}
 		if (reply.isError())
 		{
 			vCritical() << "Start call failed:" << reply.error().message();
@@ -569,7 +704,10 @@ PortalPointerMappingMode PortalSession::detectPointerMappingMode() const
 	}
 
 	// the bus could not be asked
-	const auto desktops = qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':'));
+	// a server started by veyon-service keeps the session's value under this name (no desktop
+	// variables in the server's environment)
+	const auto desktops = qEnvironmentVariable("VEYON_SESSION_ENV_XDG_CURRENT_DESKTOP", qEnvironmentVariable("XDG_CURRENT_DESKTOP"))
+							  .split(QLatin1Char(':'));
 	if (desktops.contains(QStringLiteral("GNOME"), Qt::CaseInsensitive))
 	{
 		return PortalPointerMappingMode::ClampOnly;

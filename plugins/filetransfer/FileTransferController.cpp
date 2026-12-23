@@ -393,6 +393,7 @@ bool FileTransferController::transferFile()
 	}
 
 	m_plugin->sendDataMessage(m_currentTransferId, m_fileReadThread->currentChunk(), m_interfaces);
+	Q_EMIT dataChunkSent();
 
 	m_fileReadThread->readNextChunk(ChunkSize);
 

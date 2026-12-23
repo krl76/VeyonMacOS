@@ -21,6 +21,20 @@ endif()
 
 if(WITH_TESTS AND VEYON_BUILD_LINUX)
 
+	# LinuxSessionEnvironmentTest: no toolkit or XDG configuration of the session user in a root server
+	add_executable(LinuxSessionEnvironmentTest
+		LinuxSessionEnvironmentTest.cpp
+		${CMAKE_SOURCE_DIR}/plugins/platform/linux/LinuxSessionEnvironment.cpp
+	)
+	set_default_target_properties(LinuxSessionEnvironmentTest)
+	target_include_directories(LinuxSessionEnvironmentTest PRIVATE ${CMAKE_SOURCE_DIR}/plugins/platform/linux)
+	target_link_libraries(LinuxSessionEnvironmentTest PRIVATE
+		Qt${QT_MAJOR_VERSION}::Test
+		Qt${QT_MAJOR_VERSION}::Core
+		veyon-core
+	)
+	add_test(NAME LinuxSessionEnvironmentTest COMMAND LinuxSessionEnvironmentTest)
+
 	find_package(X11 REQUIRED)
 
 	#
@@ -180,6 +194,29 @@ if(WITH_TESTS AND VEYON_BUILD_LINUX)
 		set_tests_properties(PortalSessionTest PROPERTIES
 			ENVIRONMENT "VEYON_TEST_PRIVATE_SESSION_BUS=1;QT_QPA_PLATFORM=offscreen"
 			TIMEOUT 60)
+
+		# the same with a portal the bus can't start (no .service file), only the test's own instance
+		file(WRITE ${PORTAL_SESSION_TEST_BUS_DIR}/session-without-activation.conf
+"<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN\"
+ \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">
+<busconfig>
+	<type>session</type>
+	<listen>unix:tmpdir=/tmp</listen>
+	<auth>EXTERNAL</auth>
+	<policy context=\"default\">
+		<allow send_destination=\"*\" eavesdrop=\"true\"/>
+		<allow eavesdrop=\"true\"/>
+		<allow own=\"*\"/>
+	</policy>
+</busconfig>
+")
+
+		add_test(NAME PortalSessionTestWithoutActivation
+			COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} --config-file=${PORTAL_SESSION_TEST_BUS_DIR}/session-without-activation.conf
+				-- $<TARGET_FILE:PortalSessionTest>)
+		set_tests_properties(PortalSessionTestWithoutActivation PROPERTIES
+			ENVIRONMENT "VEYON_TEST_PRIVATE_SESSION_BUS=1;VEYON_TEST_WITHOUT_PORTAL_ACTIVATION=1;QT_QPA_PLATFORM=offscreen"
+			TIMEOUT 60)
 	endif()
 
 	add_executable(VncProtocolRobustnessTest
@@ -205,6 +242,18 @@ if(WITH_TESTS AND VEYON_BUILD_LINUX)
 	)
 
 	add_test(NAME FilesystemSafeJoinTest COMMAND FilesystemSafeJoinTest)
+
+	add_executable(VariantStreamTest
+		core/VariantStreamTest.cpp
+	)
+
+	target_link_libraries(VariantStreamTest PRIVATE
+		Qt${QT_MAJOR_VERSION}::Test
+		Qt${QT_MAJOR_VERSION}::Core
+		veyon-core
+	)
+
+	add_test(NAME VariantStreamTest COMMAND VariantStreamTest)
 
 	# redaction of sensitive feature arguments in logs, with the plugins of the build tree
 	add_executable(FeatureMessageRedactionTest
@@ -416,9 +465,12 @@ if(WITH_TESTS AND VEYON_BUILD_LINUX)
 
 	target_include_directories(AuthenticationLimiterTest PRIVATE ${CMAKE_SOURCE_DIR}/plugins/platform/linux)
 
+	# std::thread: glibc < 2.34 (RHEL 8) has pthread in a library of its own
+	find_package(Threads REQUIRED)
 	target_link_libraries(AuthenticationLimiterTest PRIVATE
 		Qt${QT_MAJOR_VERSION}::Test
 		Qt${QT_MAJOR_VERSION}::Core
+		Threads::Threads
 	)
 
 	add_test(NAME AuthenticationLimiterTest COMMAND AuthenticationLimiterTest)

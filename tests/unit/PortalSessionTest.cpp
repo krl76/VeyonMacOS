@@ -112,7 +112,9 @@ public:
 		// xdg-desktop-portal < 1.19.4
 		Missing,
 		// replies like a portal that is still starting
-		NoReply
+		NoReply,
+		// the instance quits on Register() without replying
+		ExitOnRegister
 	};
 
 	explicit FakePortal(Registry registry) :
@@ -197,6 +199,21 @@ public:
 			return true;
 		}
 
+		if (message.interface() == TestInterface && method == QLatin1String("DropRequestCalls"))
+		{
+			m_dropRequestCalls = true;
+			connection.send(message.createReply());
+			return true;
+		}
+
+		if (message.interface() == TestInterface && method == QLatin1String("DropResponses"))
+		{
+			// like a consent dialog nobody answers
+			m_dropResponses = true;
+			connection.send(message.createReply());
+			return true;
+		}
+
 		if (message.interface() == TestInterface && method == QLatin1String("DenyNextStart"))
 		{
 			m_denyNextStart = true;
@@ -272,6 +289,12 @@ private:
 			{
 				// answered with UnknownMethod
 				return false;
+			}
+			if (m_registry == Registry::ExitOnRegister)
+			{
+				QMetaObject::invokeMethod(QCoreApplication::instance(), []() { QCoreApplication::exit(0); },
+										  Qt::QueuedConnection);
+				return true;
 			}
 			if (m_registry == Registry::NoReply)
 			{
@@ -390,6 +413,12 @@ private:
 
 	void handleRequest(const QDBusMessage& message, const QDBusConnection& connection)
 	{
+		if (m_dropRequestCalls)
+		{
+			// like a portal which hangs before it replies
+			return;
+		}
+
 		const auto options = qdbus_cast<QVariantMap>(message.arguments().constLast());
 		const auto sender = QString(message.service()).remove(QLatin1Char(':')).replace(QLatin1Char('.'), QLatin1Char('_'));
 		const auto requestPath = QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2")
@@ -429,6 +458,11 @@ private:
 
 		connection.send(message.createReply({QVariant::fromValue(QDBusObjectPath(requestPath))}));
 
+		if (m_dropResponses)
+		{
+			return;
+		}
+
 		QTimer::singleShot(10, this, [connection, requestPath, response, results]() {
 			auto responseSignal = QDBusMessage::createSignal(requestPath, QStringLiteral("org.freedesktop.portal.Request"),
 															 QStringLiteral("Response"));
@@ -446,6 +480,8 @@ private:
 	QStringList m_restoreTokens;
 	int m_sessionCount = 0;
 	bool m_denyNextStart = false;
+	bool m_dropResponses = false;
+	bool m_dropRequestCalls = false;
 	QPoint m_streamPosition;
 	QSize m_streamSize{1920, 1080};
 	bool m_rejectAllMotions = false;
@@ -966,10 +1002,13 @@ private Q_SLOTS:
 		QCOMPARE(registerCalls(), 1);
 	}
 
-	// the portal went away and the session is closed while none is running: only the registration
-	// of the next start may start the portal (D-Bus activation, see CMakeLists.txt)
+	// the portal went away and the session is closed while none is running: only the next start
+	// may start the portal, through the bus (D-Bus activation, see CMakeLists.txt) and with
+	// Register() as its first call
 	void onlyRegistrationStartsPortal()
 	{
+		skipWithoutActivation();
+
 		failOnAppIdWarning();
 
 		PortalSession session(false);
@@ -992,6 +1031,51 @@ private Q_SLOTS:
 		restartPortal();
 	}
 
+	// the portal goes away while the consent dialog is open: the start fails, so that it is retried
+	void goneInstanceFailsPendingStart()
+	{
+		PortalSession session(false);
+		QSignalSpy failedSpy(&session, &PortalSession::failed);
+		QDBusConnection::sessionBus().call(QDBusMessage::createMethodCall(
+			FakePortalService, FakePortalObjectPath, TestInterface, QStringLiteral("DropResponses")));
+		session.start();
+		QCOMPARE(session.state(), PortalSession::State::CreatingSession);
+		QTest::qWait(100);
+		QCOMPARE(session.state(), PortalSession::State::CreatingSession);
+
+		QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("went away while starting")));
+		stopPortal();
+		QTRY_COMPARE(failedSpy.size(), 1);
+		QCOMPARE(session.state(), PortalSession::State::Failed);
+
+		QVERIFY(startPortal());
+		QVERIFY(startSession(session));
+		QCOMPARE(failedSpy.size(), 1);
+	}
+
+	// the portal goes away before it even replied to the request call: the start fails once,
+	// although both the call and the instance watcher report it
+	void goneInstanceFailsUnansweredCallOnce()
+	{
+		PortalSession session(false);
+		QSignalSpy failedSpy(&session, &PortalSession::failed);
+		QDBusConnection::sessionBus().call(QDBusMessage::createMethodCall(
+			FakePortalService, FakePortalObjectPath, TestInterface, QStringLiteral("DropRequestCalls")));
+		session.start();
+		QCOMPARE(session.state(), PortalSession::State::CreatingSession);
+
+		QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("went away while starting")));
+		stopPortal();
+		QTRY_COMPARE(failedSpy.size(), 1);
+		QTest::qWait(300);
+		QCOMPARE(failedSpy.size(), 1);
+		QCOMPARE(session.state(), PortalSession::State::Failed);
+
+		QVERIFY(startPortal());
+		QVERIFY(startSession(session));
+		QCOMPARE(failedSpy.size(), 1);
+	}
+
 	// e.g. at login: the start fails while the portal doesn't reply, the restart succeeds
 	void waitsForPortal()
 	{
@@ -1005,6 +1089,27 @@ private Q_SLOTS:
 		QCOMPARE(session.state(), PortalSession::State::Failed);
 		QCOMPARE(firstCalls(), QStringList{QStringLiteral("Register")});
 		QCOMPARE(registerCalls(), 1);
+
+		restartPortal();
+		QVERIFY(startSession(session));
+		QCOMPARE(firstCalls(), QStringList{QStringLiteral("Register")});
+		QCOMPARE(registeredAppIds(), QStringList{TestAppId});
+		QCOMPARE(failedSpy.size(), 1);
+	}
+
+	// the portal instance named by the bus goes away before it answers Register(): the start fails
+	// as not reachable, and the next one registers with the new instance
+	void instanceGoneDuringRegistration()
+	{
+		PortalSession session(false);
+		QSignalSpy failedSpy(&session, &PortalSession::failed);
+
+		restartPortal({QStringLiteral("--exit-on-register")});
+		QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("not reachable for registering")));
+		session.start();
+		QCOMPARE(failedSpy.size(), 1);
+		QCOMPARE(session.state(), PortalSession::State::Failed);
+		QTRY_VERIFY(portalRunning() == false);
 
 		restartPortal();
 		QVERIFY(startSession(session));
@@ -1044,6 +1149,16 @@ private Q_SLOTS:
 private:
 	// see PortalSession
 	static constexpr int MaximumRestoreTokenLength = 64;
+
+	// PortalSessionTestWithoutActivation: the portal runs, but the bus can't start it (no .service
+	// file), e.g. started by hand or by a session script
+	static void skipWithoutActivation()
+	{
+		if (qEnvironmentVariableIsSet("VEYON_TEST_WITHOUT_PORTAL_ACTIVATION"))
+		{
+			QSKIP("the bus can't start the portal");
+		}
+	}
 
 	static void failOnAppIdWarning()
 	{
@@ -1261,6 +1376,10 @@ int main(int argc, char** argv)
 		else if (application.arguments().contains(QStringLiteral("--unreachable-registry")))
 		{
 			registry = FakePortal::Registry::NoReply;
+		}
+		else if (application.arguments().contains(QStringLiteral("--exit-on-register")))
+		{
+			registry = FakePortal::Registry::ExitOnRegister;
 		}
 		FakePortal portal(registry);
 		auto connection = QDBusConnection::sessionBus();

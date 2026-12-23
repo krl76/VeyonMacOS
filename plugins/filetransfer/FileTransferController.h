@@ -55,6 +55,7 @@ Q_SIGNALS:
 	void errorOccurred(const QString& message);
 	void filesChanged();
 	void progressChanged(int progress);
+	void dataChunkSent();
 	void started();
 	void finished();
 

@@ -1,15 +1,15 @@
-FROM fedora:43
+FROM fedora:45
 LABEL maintainer="Tobias Junghans <tobydox@veyon.io>"
 
 RUN \
-	dnf install -y https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-43.noarch.rpm && \
+	dnf install -y https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-45.noarch.rpm && \
 	dnf install -y --setopt=install_weak_deps=False \
 		git gcc-c++ ninja-build cmake rpm-build fakeroot fakeroot-libs \
 		qt6-qtbase-devel qt6-qtbase qt6-qt5compat-devel qt6-linguist qt6-qttools-devel qt6-qtdeclarative-devel qt6-qthttpserver-devel \
 		libXtst-devel libXrandr-devel libXinerama-devel libXcursor-devel libXrandr-devel libXdamage-devel libXcomposite-devel libXfixes-devel \
 		pipewire-devel \
 		libfakekey-devel \
-		libvncserver-devel \
+		libjpeg-turbo-devel zlib-devel libpng-devel lzo-devel \
 		openssl-devel \
 		pam-devel \
 		procps-devel \
