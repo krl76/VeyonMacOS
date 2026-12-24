@@ -366,9 +366,8 @@ void VncConnection::setNetworkProfile(VncConnectionConfiguration::NetworkProfile
 	if (profile != VncConnectionConfiguration::NetworkProfile::Auto)
 	{
 		m_effectiveProfile.store(profile);
-		m_consecutiveSlowSamples = 0;
-		m_consecutiveFastSamples = 0;
-		m_extraUpdateIntervalMs = (profile == VncConnectionConfiguration::NetworkProfile::LowBandwidth) ? 30 : 0;
+		m_extraUpdateIntervalMs.store((profile == VncConnectionConfiguration::NetworkProfile::LowBandwidth) ? 30 : 0);
+		setControlFlag(ControlFlag::ResetAdaptiveState, true);
 	}
 
 	vInfo() << "VncConnection" << m_host << "network profile set to" << static_cast<int>(profile);
@@ -387,7 +386,7 @@ VncConnectionConfiguration::StreamStats VncConnection::streamStats() const
 	stats.fps = m_lastFps;
 	stats.compressLevel = m_activeCompressLevel;
 	stats.qualityLevel = m_activeQualityLevel;
-	stats.extraUpdateIntervalMs = m_extraUpdateIntervalMs;
+	stats.extraUpdateIntervalMs = m_extraUpdateIntervalMs.load();
 	return stats;
 }
 
@@ -396,6 +395,12 @@ VncConnectionConfiguration::StreamStats VncConnection::streamStats() const
 void VncConnection::applyQualityChange()
 {
 	// connection thread only
+	if (isControlFlagSet(ControlFlag::ResetAdaptiveState))
+	{
+		setControlFlag(ControlFlag::ResetAdaptiveState, false);
+		m_consecutiveSlowSamples = 0;
+		m_consecutiveFastSamples = 0;
+	}
 	if (m_client && isControlFlagSet(ControlFlag::UpdateQuality))
 	{
 		setControlFlag(ControlFlag::UpdateQuality, false);
@@ -975,7 +980,7 @@ int VncConnection::incrementalFramebufferUpdateTimeout() const
 	const int baseInterval = m_framebufferState == FramebufferState::Valid ?
 		int(m_framebufferUpdateInterval) :
 		std::min(int(m_framebufferUpdateInterval), m_initialFramebufferUpdateTimeout);
-	return std::max(MinimumFramebufferUpdateInterval, baseInterval + m_extraUpdateIntervalMs);
+	return std::max(MinimumFramebufferUpdateInterval, baseInterval + m_extraUpdateIntervalMs.load());
 }
 
 
@@ -1023,7 +1028,7 @@ void VncConnection::updateEncodingSettingsFromQuality()
 			enableJPEG = true;
 			qualityLevel = qMin(9, qualityLevel + 1);
 		}
-		m_extraUpdateIntervalMs = 0;
+		m_extraUpdateIntervalMs.store(0);
 		break;
 
 	case VncConnectionConfiguration::NetworkProfile::Balanced:
@@ -1031,7 +1036,7 @@ void VncConnection::updateEncodingSettingsFromQuality()
 		compressLevel = isMonitoringLow ? 5 : 3;
 		enableJPEG = true;
 		qualityLevel = isHighest ? 7 : qBound(1, qualityLevel, 7);
-		m_extraUpdateIntervalMs = 0;
+		m_extraUpdateIntervalMs.store(0);
 		break;
 
 	case VncConnectionConfiguration::NetworkProfile::LowBandwidth:
@@ -1039,7 +1044,7 @@ void VncConnection::updateEncodingSettingsFromQuality()
 		compressLevel = 7;
 		enableJPEG = true;
 		qualityLevel = isHighest ? 4 : qBound(0, qualityLevel, 4);
-		m_extraUpdateIntervalMs = isMonitoringLow ? 100 : 30;
+		m_extraUpdateIntervalMs.store(isMonitoringLow ? 100 : 30);
 		break;
 
 	case VncConnectionConfiguration::NetworkProfile::Auto:

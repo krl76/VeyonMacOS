@@ -21,6 +21,10 @@
 #include "VncConnectionConfiguration.h"
 #include "VncView.h"
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 
 RemoteAccessFeaturePlugin::RemoteAccessFeaturePlugin(QObject* parent) :
 	QObject(parent),
@@ -240,7 +244,7 @@ bool RemoteAccessFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serve
 		}
 		else if (cmd == H264Command::Stop)
 		{
-			if (m_h264Server && m_h264Server->clientCount() == 0)
+			if (m_h264Server && !m_h264Server->hasAuthenticatedClients())
 			{
 				stopH264CaptureServer();
 			}
@@ -546,6 +550,12 @@ void RemoteAccessFeaturePlugin::updateClipboardData()
 
 bool RemoteAccessFeaturePlugin::startH264CaptureServer(int profileValue, int& outPort, QByteArray& outToken)
 {
+#ifndef Q_OS_WIN
+	Q_UNUSED(profileValue)
+	Q_UNUSED(outPort)
+	Q_UNUSED(outToken)
+	return false;
+#else
 	if (!H264Encoder::isAvailable())
 	{
 		return false;
@@ -603,52 +613,116 @@ bool RemoteAccessFeaturePlugin::startH264CaptureServer(int profileValue, int& ou
 	m_h264ForceKeyframe.store(true);
 	m_h264CaptureRunning.store(true);
 
-	m_h264CaptureThread = QThread::create([this, params]() {
+	m_h264CaptureThread = QThread::create([this]() {
 		const qint64 startMs = QDateTime::currentMSecsSinceEpoch();
+#ifdef Q_OS_WIN
+		HDC screenDc = nullptr;
+		HDC memDc = nullptr;
+		HBITMAP dib = nullptr;
+		HGDIOBJ oldObj = nullptr;
+		uint8_t* dibBits = nullptr;
+		int capW = 0;
+		int capH = 0;
+
+		auto cleanupGdi = [&]() {
+			if (memDc && oldObj)
+			{
+				SelectObject(memDc, oldObj);
+				oldObj = nullptr;
+			}
+			if (dib)
+			{
+				DeleteObject(dib);
+				dib = nullptr;
+				dibBits = nullptr;
+			}
+			if (memDc)
+			{
+				DeleteDC(memDc);
+				memDc = nullptr;
+			}
+			if (screenDc)
+			{
+				ReleaseDC(nullptr, screenDc);
+				screenDc = nullptr;
+			}
+			capW = 0;
+			capH = 0;
+		};
+#endif
+
 		while (m_h264CaptureRunning.load())
 		{
 			const qint64 loopStart = QDateTime::currentMSecsSinceEpoch();
 			if (m_h264Server && m_h264Server->hasAuthenticatedClients())
 			{
-				QImage grab;
-				QMetaObject::invokeMethod(qApp, [&grab]() {
-					if (auto* screen = QGuiApplication::primaryScreen())
-					{
-						grab = screen->grabWindow(0).toImage().convertToFormat(QImage::Format_RGB32);
-					}
-				}, Qt::BlockingQueuedConnection);
-
-				if (!grab.isNull())
+#ifdef Q_OS_WIN
+				const int w = GetSystemMetrics(SM_CXSCREEN) & ~1;
+				const int h = GetSystemMetrics(SM_CYSCREEN) & ~1;
+				if (w >= 64 && h >= 64)
 				{
-					const int w = grab.width() & ~1;
-					const int h = grab.height() & ~1;
-					const bool forceIdr = m_h264ForceKeyframe.exchange(false);
-					H264EncodedPacket packet;
-					bool ok = false;
+					if (!screenDc || w != capW || h != capH)
 					{
-						QMutexLocker locker(&m_h264EncoderMutex);
-						if (m_h264Encoder)
+						cleanupGdi();
+						screenDc = GetDC(nullptr);
+						memDc = screenDc ? CreateCompatibleDC(screenDc) : nullptr;
+						BITMAPINFO bmi{};
+						bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+						bmi.bmiHeader.biWidth = w;
+						bmi.bmiHeader.biHeight = -h; // top-down BGRA
+						bmi.bmiHeader.biPlanes = 1;
+						bmi.bmiHeader.biBitCount = 32;
+						bmi.bmiHeader.biCompression = BI_RGB;
+						void* bits = nullptr;
+						dib = memDc ? CreateDIBSection(screenDc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+						if (dib && bits)
 						{
-							if (m_h264Encoder->width() != w || m_h264Encoder->height() != h)
-							{
-								m_h264Encoder->configure(w, h, m_h264TargetFps.load(), params.bitrateBps);
-							}
-							ok = m_h264Encoder->encodeBgra(
-								grab.constBits(), w, h, grab.bytesPerLine(),
-								static_cast<uint64_t>(qMax<qint64>(0, loopStart - startMs)),
-								forceIdr, packet);
+							oldObj = SelectObject(memDc, dib);
+							dibBits = static_cast<uint8_t*>(bits);
+							capW = w;
+							capH = h;
+						}
+						else
+						{
+							cleanupGdi();
 						}
 					}
-					if (ok && m_h264CaptureRunning.load() && m_h264Server)
+
+					if (memDc && screenDc && dibBits &&
+						BitBlt(memDc, 0, 0, capW, capH, screenDc, 0, 0, SRCCOPY | CAPTUREBLT))
 					{
-						QMetaObject::invokeMethod(m_h264Server, [this, packet = std::move(packet), w, h]() {
-							if (m_h264Server && m_h264CaptureRunning.load())
+						const bool forceIdr = m_h264ForceKeyframe.exchange(false);
+						H264EncodedPacket packet;
+						bool ok = false;
+						{
+							QMutexLocker locker(&m_h264EncoderMutex);
+							if (m_h264Encoder)
 							{
-								m_h264Server->broadcastFrame(packet, w, h);
+								if (m_h264Encoder->width() != capW || m_h264Encoder->height() != capH)
+								{
+									const int bitrate = m_h264Server ? m_h264Server->currentParameters().bitrateBps : 4'000'000;
+									m_h264Encoder->configure(capW, capH, m_h264TargetFps.load(), bitrate);
+								}
+								ok = m_h264Encoder->encodeBgra(
+									dibBits, capW, capH, capW * 4,
+									static_cast<uint64_t>(qMax<qint64>(0, loopStart - startMs)),
+									forceIdr, packet);
 							}
-						}, Qt::QueuedConnection);
+						}
+						if (ok && m_h264CaptureRunning.load() && m_h264Server)
+						{
+							QMetaObject::invokeMethod(m_h264Server, [this, packet = std::move(packet), capW, capH]() {
+								if (m_h264Server && m_h264CaptureRunning.load())
+								{
+									m_h264Server->broadcastFrame(packet, capW, capH);
+								}
+							}, Qt::QueuedConnection);
+						}
 					}
 				}
+#else
+				Q_UNUSED(startMs)
+#endif
 			}
 
 			const int targetInterval = qMax(16, 1000 / qMax(5, m_h264TargetFps.load()));
@@ -658,12 +732,17 @@ bool RemoteAccessFeaturePlugin::startH264CaptureServer(int profileValue, int& ou
 				QThread::msleep(static_cast<unsigned long>(targetInterval - elapsed));
 			}
 		}
+
+#ifdef Q_OS_WIN
+		cleanupGdi();
+#endif
 	});
 	m_h264CaptureThread->start();
 
 	outPort = m_h264Server->serverPort();
 	outToken = m_h264SessionToken;
 	return true;
+#endif
 }
 
 

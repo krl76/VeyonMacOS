@@ -98,7 +98,7 @@ void releaseCom(IUnknown* p)
 	}
 }
 
-bool containsIdrNalu(const uint8_t* data, size_t size)
+bool containsNaluType(const uint8_t* data, size_t size, uint8_t targetType)
 {
 	for (size_t i = 0; i + 4 < size; ++i)
 	{
@@ -113,13 +113,65 @@ bool containsIdrNalu(const uint8_t* data, size_t size)
 			{
 				headerIdx = i + 4;
 			}
-			if (headerIdx > 0 && headerIdx < size && (data[headerIdx] & 0x1F) == 5)
+			if (headerIdx > 0 && headerIdx < size && (data[headerIdx] & 0x1F) == targetType)
 			{
 				return true;
 			}
 		}
 	}
 	return false;
+}
+
+bool containsIdrNalu(const uint8_t* data, size_t size)
+{
+	return containsNaluType(data, size, 5);
+}
+
+QByteArray extractParameterSetsAnnexB(const uint8_t* data, size_t size)
+{
+	QByteArray out;
+	auto findStart = [&](size_t from, size_t& scLen) -> size_t {
+		for (size_t i = from; i + 3 <= size; ++i)
+		{
+			if (data[i] == 0x00 && data[i + 1] == 0x00)
+			{
+				if (data[i + 2] == 0x01)
+				{
+					scLen = 3;
+					return i;
+				}
+				if (i + 4 <= size && data[i + 2] == 0x00 && data[i + 3] == 0x01)
+				{
+					scLen = 4;
+					return i;
+				}
+			}
+		}
+		scLen = 0;
+		return size;
+	};
+
+	size_t scLen = 0;
+	size_t pos = findStart(0, scLen);
+	while (pos < size)
+	{
+		const size_t naluStart = pos + scLen;
+		size_t nextScLen = 0;
+		const size_t nextPos = findStart(naluStart, nextScLen);
+		if (nextPos > naluStart)
+		{
+			const uint8_t nalType = data[naluStart] & 0x1F;
+			if (nalType == 7 || nalType == 8)
+			{
+				static constexpr uint8_t startCode[4] = {0x00, 0x00, 0x00, 0x01};
+				out.append(reinterpret_cast<const char*>(startCode), 4);
+				out.append(reinterpret_cast<const char*>(data + naluStart), static_cast<int>(nextPos - naluStart));
+			}
+		}
+		pos = nextPos;
+		scLen = nextScLen;
+	}
+	return out;
 }
 }
 
@@ -137,6 +189,7 @@ struct H264Encoder::Impl
 	int bitrateBps{4'000'000};
 	std::vector<uint8_t> nv12Buffer;
 	std::vector<uint8_t> outputBuffer;
+	QByteArray cachedParamSets;
 	bool streamingStarted{false};
 };
 
@@ -195,9 +248,11 @@ bool H264Encoder::configure(int width, int height, int fps, int bitrateBps)
 		var.boolVal = VARIANT_TRUE;
 		m_impl->codecApi->SetValue(&CODECAPI_AVLowLatencyMode, &var);
 
-		var.vt = VT_UI4;
-		var.ulVal = static_cast<ULONG>(qBound(500'000, bitrateBps, 20'000'000));
-		m_impl->codecApi->SetValue(&CODECAPI_AVEncCommonMeanBitRate, &var);
+		VARIANT varBr{};
+		VariantInit(&varBr);
+		varBr.vt = VT_UI4;
+		varBr.ulVal = static_cast<ULONG>(qBound(500'000, bitrateBps, 20'000'000));
+		m_impl->codecApi->SetValue(&CODECAPI_AVEncCommonMeanBitRate, &varBr);
 	}
 
 	const int clampedFps = qBound(5, fps, 60);
@@ -212,6 +267,7 @@ bool H264Encoder::configure(int width, int height, int fps, int bitrateBps)
 		outType->SetUINT32(MF_MT_AVG_BITRATE, static_cast<UINT32>(clampedBitrate));
 		MFSetAttributeSize(outType, MF_MT_FRAME_SIZE, static_cast<UINT32>(alignedW), static_cast<UINT32>(alignedH));
 		MFSetAttributeRatio(outType, MF_MT_FRAME_RATE, static_cast<UINT32>(clampedFps), 1);
+		MFSetAttributeRatio(outType, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
 		outType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
 		outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Base);
 		hr = m_impl->encoder->SetOutputType(0, outType, 0);
@@ -231,6 +287,7 @@ bool H264Encoder::configure(int width, int height, int fps, int bitrateBps)
 		inType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
 		MFSetAttributeSize(inType, MF_MT_FRAME_SIZE, static_cast<UINT32>(alignedW), static_cast<UINT32>(alignedH));
 		MFSetAttributeRatio(inType, MF_MT_FRAME_RATE, static_cast<UINT32>(clampedFps), 1);
+		MFSetAttributeRatio(inType, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
 		inType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
 		hr = m_impl->encoder->SetInputType(0, inType, 0);
 		releaseCom(inType);
@@ -367,8 +424,20 @@ bool H264Encoder::encodeBgra(const uint8_t* bgraData,
 		DWORD encLen = 0;
 		if (SUCCEEDED(outBuf->Lock(&encPtr, nullptr, &encLen)) && encPtr && encLen > 0)
 		{
-			outPacket.annexBData = QByteArray(reinterpret_cast<const char*>(encPtr), static_cast<int>(encLen));
-			outPacket.isKeyframe = forceKeyframe || containsIdrNalu(encPtr, encLen);
+			const QByteArray paramSets = extractParameterSetsAnnexB(encPtr, encLen);
+			if (!paramSets.isEmpty())
+			{
+				m_impl->cachedParamSets = paramSets;
+			}
+			const bool isKey = forceKeyframe || containsIdrNalu(encPtr, encLen);
+			QByteArray frameData;
+			if (isKey && !containsNaluType(encPtr, encLen, 7) && !m_impl->cachedParamSets.isEmpty())
+			{
+				frameData = m_impl->cachedParamSets;
+			}
+			frameData.append(reinterpret_cast<const char*>(encPtr), static_cast<int>(encLen));
+			outPacket.annexBData = std::move(frameData);
+			outPacket.isKeyframe = isKey;
 			outPacket.ptsMs = ptsMs;
 			outBuf->Unlock();
 			ok = true;
@@ -394,6 +463,7 @@ void H264Encoder::close()
 		m_impl->codecApi = nullptr;
 		releaseCom(m_impl->encoder);
 		m_impl->encoder = nullptr;
+		m_impl->cachedParamSets.clear();
 	}
 	m_width = 0;
 	m_height = 0;

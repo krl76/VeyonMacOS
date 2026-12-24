@@ -994,57 +994,62 @@ void MacOsScreenCaptureVncServer::handleCapturedFrame(const uint8_t* bgraData,
 						static_cast<size_t>(rowBytes));
 		}
 		rfbMarkRectAsModified(m_rfbScreen, 0, 0, width, height);
-		return;
 	}
-
-	// Fast row-level + horizontal-tile diffing: avoids encoding static frames and
-	// computes exact dirty bounds directly in pixel-buffer coordinates.
-	constexpr int TileW = 64;
-	int dirtyMinX = width;
-	int dirtyMinY = height;
-	int dirtyMaxX = -1;
-	int dirtyMaxY = -1;
-
-	for (int y = 0; y < height; ++y)
+	else
 	{
-		const uint8_t* srcRow = bgraData + static_cast<size_t>(y) * bytesPerRow;
-		uint8_t* dstRow = dstBase + static_cast<size_t>(y) * rowBytes;
+		// Fast row-level + horizontal-tile diffing: avoids encoding static frames and
+		// computes exact dirty bounds directly in pixel-buffer coordinates.
+		constexpr int TileW = 64;
+		int dirtyMinX = width;
+		int dirtyMinY = height;
+		int dirtyMaxX = -1;
+		int dirtyMaxY = -1;
 
-		if (std::memcmp(dstRow, srcRow, static_cast<size_t>(rowBytes)) == 0)
+		for (int y = 0; y < height; ++y)
 		{
-			continue;
-		}
+			const uint8_t* srcRow = bgraData + static_cast<size_t>(y) * bytesPerRow;
+			uint8_t* dstRow = dstBase + static_cast<size_t>(y) * rowBytes;
 
-		if (y < dirtyMinY)
-		{
-			dirtyMinY = y;
-		}
-		dirtyMaxY = y;
-
-		for (int x = 0; x < width; x += TileW)
-		{
-			const int spanPx = std::min(TileW, width - x);
-			const size_t offset = static_cast<size_t>(x) * 4;
-			const size_t spanBytes = static_cast<size_t>(spanPx) * 4;
-			if (std::memcmp(dstRow + offset, srcRow + offset, spanBytes) != 0)
+			if (std::memcmp(dstRow, srcRow, static_cast<size_t>(rowBytes)) == 0)
 			{
-				std::memcpy(dstRow + offset, srcRow + offset, spanBytes);
-				if (x < dirtyMinX)
+				continue;
+			}
+
+			if (y < dirtyMinY)
+			{
+				dirtyMinY = y;
+			}
+			dirtyMaxY = y;
+
+			for (int x = 0; x < width; x += TileW)
+			{
+				const int spanPx = std::min(TileW, width - x);
+				const size_t offset = static_cast<size_t>(x) * 4;
+				const size_t spanBytes = static_cast<size_t>(spanPx) * 4;
+				if (std::memcmp(dstRow + offset, srcRow + offset, spanBytes) != 0)
 				{
-					dirtyMinX = x;
-				}
-				if (x + spanPx > dirtyMaxX)
-				{
-					dirtyMaxX = x + spanPx;
+					std::memcpy(dstRow + offset, srcRow + offset, spanBytes);
+					if (x < dirtyMinX)
+					{
+						dirtyMinX = x;
+					}
+					if (x + spanPx > dirtyMaxX)
+					{
+						dirtyMaxX = x + spanPx;
+					}
 				}
 			}
 		}
+
+		if (dirtyMaxY >= dirtyMinY && dirtyMaxX > dirtyMinX)
+		{
+			rfbMarkRectAsModified(m_rfbScreen, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY + 1);
+		}
 	}
 
-	if (dirtyMaxY >= dirtyMinY && dirtyMaxX > dirtyMinX)
-	{
-		rfbMarkRectAsModified(m_rfbScreen, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY + 1);
-	}
+	// Release m_screenMutex before acquiring m_h264EncoderMutex to prevent AB-BA deadlock
+	// with the parametersUpdated slot (which locks m_h264EncoderMutex then m_screenMutex).
+	locker.unlock();
 
 	// Optional single-encode H.264 hardware broadcast (zero cost when no H.264 clients connected)
 	if (m_h264HasClients.load(std::memory_order_relaxed) && m_running.load() && !m_stopping.load())

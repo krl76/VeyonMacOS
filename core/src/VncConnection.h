@@ -183,6 +183,7 @@ private:
 		SkipFramebufferUpdates = 0x80,
 		PresentCompleteUpdates = 0x100,
 		UpdateQuality = 0x200,
+		ResetAdaptiveState = 0x400,
 	};
 
 	~VncConnection() override;
@@ -300,6 +301,6 @@ private:
 	int m_consecutiveFastSamples{0};
 	int m_activeCompressLevel{1};
 	int m_activeQualityLevel{9};
-	int m_extraUpdateIntervalMs{0};
+	std::atomic<int> m_extraUpdateIntervalMs{0};
 	mutable QMutex m_statsMutex;
 };

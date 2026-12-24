@@ -12,6 +12,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
+#include <atomic>
 
 #include "AdaptiveBitrateController.h"
 #include "H264Codec.h"
@@ -34,7 +35,10 @@ public:
 	bool isListening() const;
 	int serverPort() const;
 	int clientCount() const;
-	bool hasAuthenticatedClients() const;
+	bool hasAuthenticatedClients() const
+	{
+		return m_hasAuthenticatedClients.load(std::memory_order_relaxed);
+	}
 
 	void setNetworkProfile(VncConnectionConfiguration::NetworkProfile profile);
 	void setFpsBounds(int minFps, int maxFps);
@@ -67,10 +71,12 @@ private:
 	void onClientDisconnected(QTcpSocket* socket);
 	void processClientBuffer(QTcpSocket* socket, ClientState& state);
 	void onMaintenanceTick();
+	void updateAuthenticatedFlag();
 
 	QTcpServer m_server;
 	QByteArray m_sessionToken;
 	QHash<QTcpSocket*, ClientState> m_clients;
+	std::atomic<bool> m_hasAuthenticatedClients{false};
 	QTimer m_maintenanceTimer;
 
 	AdaptiveBitrateController m_abr;

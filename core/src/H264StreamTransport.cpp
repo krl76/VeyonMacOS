@@ -65,6 +65,7 @@ void H264StreamServer::stop()
 
 	const auto sockets = m_clients.keys();
 	m_clients.clear();
+	m_hasAuthenticatedClients.store(false, std::memory_order_relaxed);
 	for (auto* socket : sockets)
 	{
 		socket->disconnect(this);
@@ -97,16 +98,18 @@ int H264StreamServer::clientCount() const
 	return m_clients.size();
 }
 
-bool H264StreamServer::hasAuthenticatedClients() const
+void H264StreamServer::updateAuthenticatedFlag()
 {
+	bool any = false;
 	for (auto it = m_clients.constBegin(); it != m_clients.constEnd(); ++it)
 	{
 		if (it.value().authenticated)
 		{
-			return true;
+			any = true;
+			break;
 		}
 	}
-	return false;
+	m_hasAuthenticatedClients.store(any, std::memory_order_relaxed);
 }
 
 void H264StreamServer::setNetworkProfile(VncConnectionConfiguration::NetworkProfile profile)
@@ -267,6 +270,7 @@ void H264StreamServer::processClientBuffer(QTcpSocket* socket, ClientState& stat
 			state.authenticated = true;
 			state.needsKeyframe = true;
 			m_keyframeRequested = true;
+			updateAuthenticatedFlag();
 
 			H264StreamProtocol::Header okHeader;
 			okHeader.type = H264StreamProtocol::MessageType::AuthOk;
@@ -347,6 +351,7 @@ void H264StreamServer::onClientDisconnected(QTcpSocket* socket)
 {
 	if (m_clients.remove(socket) > 0)
 	{
+		updateAuthenticatedFlag();
 		socket->deleteLater();
 		Q_EMIT clientCountChanged(m_clients.size());
 	}
