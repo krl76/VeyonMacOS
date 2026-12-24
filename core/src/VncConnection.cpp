@@ -338,6 +338,14 @@ void VncConnection::setQuality(VncConnectionConfiguration::Quality quality)
 
 	m_quality = quality;
 
+	if (quality == VncConnectionConfiguration::Quality::Highest &&
+		m_networkProfile.load() == VncConnectionConfiguration::NetworkProfile::Auto)
+	{
+		m_effectiveProfile.store(VncConnectionConfiguration::NetworkProfile::LanFast);
+		m_extraUpdateIntervalMs.store(0);
+		setControlFlag(ControlFlag::ResetAdaptiveState, true);
+	}
+
 	// m_client belongs to the connection thread, which may free it at any time (disconnect,
 	// failed reconnect): testing it here and then writing to it crashed the master/broker
 	// (SIGSEGV in updateEncodingSettingsFromQuality() via setServerVersion()). The new encoding
@@ -1032,18 +1040,29 @@ void VncConnection::updateEncodingSettingsFromQuality()
 		break;
 
 	case VncConnectionConfiguration::NetworkProfile::Balanced:
-		encodings = "tight zywrle zrle ultra";
-		compressLevel = isMonitoringLow ? 5 : 3;
-		enableJPEG = true;
-		qualityLevel = isHighest ? 7 : qBound(1, qualityLevel, 7);
+		if (isHighest)
+		{
+			// Keep active Remote Access lossless so static white/yellow areas never show JPEG blocks
+			encodings = "copyrect hextile zrle ultra";
+			compressLevel = 2;
+			enableJPEG = false;
+			qualityLevel = 9;
+		}
+		else
+		{
+			encodings = "tight zywrle zrle ultra";
+			compressLevel = isMonitoringLow ? 5 : 3;
+			enableJPEG = true;
+			qualityLevel = qBound(1, qualityLevel, 7);
+		}
 		m_extraUpdateIntervalMs.store(0);
 		break;
 
 	case VncConnectionConfiguration::NetworkProfile::LowBandwidth:
 		encodings = "tight zrle";
-		compressLevel = 7;
+		compressLevel = isHighest ? 4 : 7;
 		enableJPEG = true;
-		qualityLevel = isHighest ? 4 : qBound(0, qualityLevel, 4);
+		qualityLevel = isHighest ? 7 : qBound(0, qualityLevel, 4);
 		m_extraUpdateIntervalMs.store(isMonitoringLow ? 100 : 30);
 		break;
 

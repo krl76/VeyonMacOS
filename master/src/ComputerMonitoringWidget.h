@@ -68,6 +68,7 @@ private:
 	void resizeEvent(QResizeEvent* event) override;
 	void showEvent(QShowEvent* event) override;
 	void wheelEvent(QWheelEvent* event) override;
+	void startDrag(Qt::DropActions supportedActions) override;
 	void dragEnterEvent(QDragEnterEvent* event) override;
 	void dragMoveEvent(QDragMoveEvent* event) override;
 	void dropEvent(QDropEvent* event) override;

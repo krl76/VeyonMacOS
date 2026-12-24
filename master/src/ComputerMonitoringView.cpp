@@ -41,6 +41,22 @@ void ComputerMonitoringView::initializeView(QObject* self)
 
 	loadComputerPositions(m_master->userConfig().computerPositions());
 	setUseCustomComputerPositions(m_master->userConfig().useCustomComputerPositions());
+
+	QList<QUuid> savedOrder;
+	const auto orderStrings = m_master->userConfig().computerOrder();
+	savedOrder.reserve(orderStrings.size());
+	for (const auto& str : orderStrings)
+	{
+		const QUuid uid = QUuid::fromString(str);
+		if (uid.isNull() == false)
+		{
+			savedOrder.append(uid);
+		}
+	}
+	if (savedOrder.isEmpty() == false)
+	{
+		dataModel()->setCustomOrder(savedOrder);
+	}
 }
 
 
@@ -51,6 +67,15 @@ void ComputerMonitoringView::saveConfiguration()
 	m_master->userConfig().setFilterComputersWithLoggedOnUsers(dataModel()->filterNonEmptyUserLoginNames());
 	m_master->userConfig().setComputerPositions(saveComputerPositions());
 	m_master->userConfig().setUseCustomComputerPositions(useCustomComputerPositions());
+
+	QStringList orderStrings;
+	const auto order = dataModel()->customOrder();
+	orderStrings.reserve(order.size());
+	for (const auto& uid : order)
+	{
+		orderStrings.append(uid.toString(QUuid::WithoutBraces));
+	}
+	m_master->userConfig().setComputerOrder(orderStrings);
 }
 
 

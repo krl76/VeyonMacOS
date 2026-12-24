@@ -20,6 +20,7 @@
 #include "BuiltinFeatures.h"
 #include "ComputerControlListModel.h"
 #include "ComputerManager.h"
+#include "ComputerMonitoringModel.h"
 #include "ComputerSelectPanel.h"
 #include "FeatureManager.h"
 #include "GitHubUpdater.h"
@@ -281,6 +282,14 @@ MainWindow::MainWindow(VeyonMaster& masterCore, QWidget* parent) :
 	customComputerPositionsControlMenu->addAction(QIcon(QStringLiteral(":/core/document-save%1.png").arg(darkSuffix)),
 												  tr("Save computer positions"),
 												  this, &MainWindow::saveComputerPositions);
+	customComputerPositionsControlMenu->addSeparator();
+	const bool isRuSort = (QLocale().language() == QLocale::Russian);
+	customComputerPositionsControlMenu->addAction(
+		isRuSort ? QStringLiteral("Сбросить порядок (по имени)") : tr("Reset order (by name)"),
+		this, [this]() {
+			m_master.computerMonitoringModel()->clearCustomOrder();
+			m_master.userConfig().setComputerOrder({});
+		});
 	ui->useCustomComputerPositionsButton->setMenu(customComputerPositionsControlMenu);
 
 	ui->useCustomComputerPositionsButton->setChecked(m_master.userConfig().useCustomComputerPositions());

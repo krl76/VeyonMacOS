@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QApplication>
+#include <QDrag>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -20,8 +21,13 @@
 #include "ComputerMonitoringModel.h"
 #include "ComputerMonitoringWidget.h"
 #include "FeatureManager.h"
+#include "UserConfig.h"
 #include "VeyonConfiguration.h"
 #include "VeyonMaster.h"
+
+namespace {
+constexpr auto ComputerUidMimeType = "application/x-veyon-computer-uid";
+}
 
 
 ComputerMonitoringWidget::ComputerMonitoringWidget(QWidget* parent) :
@@ -34,8 +40,9 @@ ComputerMonitoringWidget::ComputerMonitoringWidget(QWidget* parent) :
 	setContextMenuPolicy(Qt::CustomContextMenu);
 	setAcceptDrops(true);
 	setDragEnabled(true);
-	setDragDropMode(QAbstractItemView::DropOnly);
+	setDragDropMode(QAbstractItemView::DragDrop);
 	setDefaultDropAction(Qt::MoveAction);
+	setDropIndicatorShown(true);
 	setSelectionMode(QAbstractItemView::ExtendedSelection);
 	setFlow(QListView::LeftToRight);
 	setWrapping(true);
@@ -548,11 +555,57 @@ QStringList extractLocalDropPaths(const QMimeData* mimeData)
 
 
 
+void ComputerMonitoringWidget::startDrag(Qt::DropActions supportedActions)
+{
+	if (flexible())
+	{
+		FlexibleListView::startDrag(supportedActions);
+		return;
+	}
+
+	const auto index = currentIndex();
+	if (index.isValid() == false || model() == nullptr)
+	{
+		return;
+	}
+
+	const auto uid = model()->data(index, ComputerControlListModel::UidRole).toUuid();
+	if (uid.isNull())
+	{
+		return;
+	}
+
+	auto* mimeData = new QMimeData();
+	mimeData->setData(QLatin1String(ComputerUidMimeType), uid.toByteArray(QUuid::WithoutBraces));
+
+	auto* drag = new QDrag(this);
+	drag->setMimeData(mimeData);
+
+	const QRect itemRect = visualRect(index);
+	if (itemRect.isValid())
+	{
+		QPixmap pixmap = viewport()->grab(itemRect);
+		drag->setPixmap(pixmap);
+		drag->setHotSpot(QPoint(pixmap.width() / 2, pixmap.height() / 2));
+	}
+
+	drag->exec(Qt::MoveAction);
+}
+
+
+
 void ComputerMonitoringWidget::dragEnterEvent(QDragEnterEvent* event)
 {
 	if (extractLocalDropPaths(event->mimeData()).isEmpty() == false)
 	{
 		event->setDropAction(Qt::CopyAction);
+		event->accept();
+		return;
+	}
+
+	if (flexible() == false && event->mimeData()->hasFormat(QLatin1String(ComputerUidMimeType)))
+	{
+		event->setDropAction(Qt::MoveAction);
 		event->accept();
 		return;
 	}
@@ -574,6 +627,25 @@ void ComputerMonitoringWidget::dragMoveEvent(QDragMoveEvent* event)
 		if (indexAt(pos).isValid() || selectedComputerControlInterfaces().isEmpty() == false)
 		{
 			event->setDropAction(Qt::CopyAction);
+			event->accept();
+		}
+		else
+		{
+			event->ignore();
+		}
+		return;
+	}
+
+	if (flexible() == false && event->mimeData()->hasFormat(QLatin1String(ComputerUidMimeType)))
+	{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const QPoint pos = event->position().toPoint();
+#else
+		const QPoint pos = event->pos();
+#endif
+		if (indexAt(pos).isValid())
+		{
+			event->setDropAction(Qt::MoveAction);
 			event->accept();
 		}
 		else
@@ -637,6 +709,38 @@ void ComputerMonitoringWidget::dropEvent(QDropEvent* event)
 			return;
 		}
 
+		event->ignore();
+		return;
+	}
+
+	if (flexible() == false && event->mimeData()->hasFormat(QLatin1String(ComputerUidMimeType)))
+	{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		const QPoint pos = event->position().toPoint();
+#else
+		const QPoint pos = event->pos();
+#endif
+		const QModelIndex targetIndex = indexAt(pos);
+		if (targetIndex.isValid() && model())
+		{
+			const QUuid draggedUid = QUuid::fromString(
+				QString::fromLatin1(event->mimeData()->data(QLatin1String(ComputerUidMimeType))));
+			const QUuid targetUid = model()->data(targetIndex, ComputerControlListModel::UidRole).toUuid();
+			if (dataModel()->moveComputer(draggedUid, targetUid))
+			{
+				QStringList orderStrings;
+				const auto order = dataModel()->customOrder();
+				orderStrings.reserve(order.size());
+				for (const auto& uid : order)
+				{
+					orderStrings.append(uid.toString(QUuid::WithoutBraces));
+				}
+				master()->userConfig().setComputerOrder(orderStrings);
+				event->setDropAction(Qt::MoveAction);
+				event->accept();
+				return;
+			}
+		}
 		event->ignore();
 		return;
 	}
