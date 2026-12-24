@@ -92,6 +92,15 @@ UpdateDialog::UpdateDialog(GitHubUpdater* updater,
 			{
 #ifdef Q_OS_WIN
 				QCoreApplication::quit();
+#elif defined(Q_OS_MACOS)
+				if (m_downloadedPath.endsWith(QStringLiteral(".pkg"), Qt::CaseInsensitive))
+				{
+					QCoreApplication::quit();
+				}
+				else
+				{
+					accept();
+				}
 #else
 				accept();
 #endif
@@ -122,8 +131,8 @@ UpdateDialog::UpdateDialog(GitHubUpdater* updater,
 			m_downloadedPath = filePath;
 			m_progressBar->setRange(0, 100);
 			m_progressBar->setValue(100);
-			m_statusLabel->setText(isRu ? QStringLiteral("Загрузка и проверка завершены. Запускаю установщик…")
-										: tr("Download verified. Launching installer…"));
+			m_statusLabel->setText(isRu ? QStringLiteral("Загрузка и проверка завершены. Устанавливаю обновление и перезапускаю приложение…")
+										: tr("Download verified. Installing update and restarting…"));
 			m_installButton->setEnabled(true);
 			m_installButton->setText(isRu ? QStringLiteral("Установить") : tr("Install"));
 
@@ -131,6 +140,15 @@ UpdateDialog::UpdateDialog(GitHubUpdater* updater,
 			{
 #ifdef Q_OS_WIN
 				QCoreApplication::quit();
+#elif defined(Q_OS_MACOS)
+				if (filePath.endsWith(QStringLiteral(".pkg"), Qt::CaseInsensitive))
+				{
+					QCoreApplication::quit();
+				}
+				else
+				{
+					accept();
+				}
 #else
 				accept();
 #endif

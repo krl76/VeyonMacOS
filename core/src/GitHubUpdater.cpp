@@ -3,6 +3,7 @@
 
 #include "GitHubUpdater.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -10,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -237,11 +239,48 @@ bool GitHubUpdater::installDownloadedUpdate(const QString& filePath, bool silent
 #ifdef Q_OS_MACOS
 	Q_UNUSED(silent)
 	const QString lower = actualPath.toLower();
-	if (lower.endsWith(QStringLiteral(".pkg")) == false && lower.endsWith(QStringLiteral(".dmg")) == false)
+	if (lower.endsWith(QStringLiteral(".dmg")))
+	{
+		return QProcess::startDetached(QStringLiteral("/usr/bin/open"), {actualPath});
+	}
+	if (lower.endsWith(QStringLiteral(".pkg")) == false)
 	{
 		return false;
 	}
-	return QProcess::startDetached(QStringLiteral("/usr/bin/open"), {actualPath});
+
+	auto shellQuote = [](QString s) {
+		s.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+		return QLatin1Char('\'') + s + QLatin1Char('\'');
+	};
+	auto appleScriptQuote = [](QString s) {
+		s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+		s.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+		return QLatin1Char('"') + s + QLatin1Char('"');
+	};
+
+	const QString quotedPkg = shellQuote(actualPath);
+	const QString installCmd = QStringLiteral(
+								   "/usr/sbin/installer -pkg %1 -target / && "
+								   "(/usr/bin/xattr -dr com.apple.quarantine '/Applications/Veyon Master.app' '/Applications/Veyon Configurator.app' >/dev/null 2>&1 || true) && "
+								   "/bin/rm -f %1")
+								   .arg(quotedPkg);
+	const QString prompt = (QLocale().language() == QLocale::Russian)
+							   ? QStringLiteral("Veyon Master хочет установить скачанное обновление.")
+							   : QStringLiteral("Veyon Master wants to install the downloaded update.");
+	const QString osaExpr = QStringLiteral("do shell script %1 with administrator privileges with prompt %2")
+								.arg(appleScriptQuote(installCmd), appleScriptQuote(prompt));
+	const QString script = QStringLiteral(
+							   "pid=\"$1\"; app=\"$2\"; "
+							   "i=0; while kill -0 \"$pid\" 2>/dev/null && [ $i -lt 60 ]; do sleep 0.1; i=$((i+1)); done; "
+							   "/usr/bin/osascript -e %1 >/dev/null 2>&1 || true; "
+							   "/usr/bin/open -n \"$app\"")
+							   .arg(shellQuote(osaExpr));
+
+	return QProcess::startDetached(
+		QStringLiteral("/bin/sh"),
+		{QStringLiteral("-c"), script, QStringLiteral("veyon-updater"),
+		 QString::number(QCoreApplication::applicationPid()),
+		 QStringLiteral("/Applications/Veyon Master.app")});
 #elif defined(Q_OS_WIN)
 	if (actualPath.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive) == false)
 	{
