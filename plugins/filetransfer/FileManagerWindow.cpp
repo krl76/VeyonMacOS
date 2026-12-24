@@ -9,13 +9,19 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDataStream>
+#include <QDateTime>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
+#include <QDirIterator>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEventLoop>
+#include <QFile>
 #include <QFileIconProvider>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -421,6 +427,11 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 					beginRelayUploadPhase();
 					return;
 				}
+				if (m_stagedDownload.active)
+				{
+					QTimer::singleShot(0, this, &FileManagerWindow::resolveStagedDownloads);
+					return;
+				}
 				setTransferBusy(false);
 				m_statusLabel->setText(fmText("Скачивание завершено.", tr("Download finished.")));
 			}
@@ -484,6 +495,7 @@ void FileManagerWindow::closeEvent(QCloseEvent* event)
 		}
 	}
 	clearRelayState();
+	clearStagedDownloadState();
 	if (m_remoteClient)
 	{
 		m_remoteClient->stopRemoteWorker();
@@ -1187,6 +1199,7 @@ void FileManagerWindow::setupUi()
 		m_downloadJobIndex = 0;
 		m_downloadJobTotal = 0;
 		clearRelayState();
+		clearStagedDownloadState();
 		if (auto* t = m_plugin->fileTransferController(); t && t->isRunning())
 		{
 			t->stop();
@@ -1774,6 +1787,571 @@ void FileManagerWindow::clearRelayState()
 
 
 
+void FileManagerWindow::clearStagedDownloadState()
+{
+	m_stagedDownload.active = false;
+	m_stagedDownload.targetLocalDir.clear();
+	m_stagedDownload.sourceIsLeft = false;
+	m_stagedDownload.multiPc = false;
+	m_stagedDownload.jobs.clear();
+	m_stagedDownload.tempDir.reset();
+}
+
+
+
+namespace {
+enum class FileConflictChoice
+{
+	KeepBoth,
+	KeepExisting,
+	ReplaceWithNew,
+	CancelAll
+};
+
+struct ConflictFileMeta
+{
+	QString sourceLabel;
+	qint64 size = 0;
+	qint64 modifiedSecs = 0;
+	qint64 createdSecs = 0;
+};
+
+QString formatConflictDate(qint64 secs)
+{
+	if (secs <= 0)
+	{
+		return fmText("неизвестно", QStringLiteral("unknown"));
+	}
+	return QLocale().toString(QDateTime::fromSecsSinceEpoch(secs), QLocale::ShortFormat);
+}
+
+bool moveFileReplace(const QString& srcPath, const QString& dstPath)
+{
+	const QString parentDir = QFileInfo(dstPath).absolutePath();
+	if (QDir().mkpath(parentDir) == false)
+	{
+		return false;
+	}
+	if (QFile::exists(dstPath))
+	{
+		QFile::remove(dstPath);
+	}
+	if (QFile::rename(srcPath, dstPath))
+	{
+		return true;
+	}
+	if (QFile::copy(srcPath, dstPath))
+	{
+		QFile::remove(srcPath);
+		return true;
+	}
+	return false;
+}
+
+QString uniqueKeepBothPath(const QString& targetPath, const QString& pcDisplayName)
+{
+	const QFileInfo fi(targetPath);
+	const QString safePc = pcDisplayName.isEmpty() ? QString{} : FileCollectController::safeGroupingValue(pcDisplayName);
+	if (safePc.isEmpty() == false)
+	{
+		const QString suffix = fi.completeSuffix();
+		const QString baseName = fi.baseName();
+		const QString candidate = fi.dir().filePath(
+			(suffix.isEmpty() || baseName.isEmpty())
+				? QStringLiteral("%1 (%2)").arg(fi.fileName(), safePc)
+				: QStringLiteral("%1 (%2).%3").arg(baseName, safePc, suffix));
+		if (QFileInfo::exists(candidate) == false)
+		{
+			return candidate;
+		}
+	}
+	return FileCollectController::unusedFilePath(targetPath);
+}
+
+QPair<FileConflictChoice, bool> showFileConflictDialog(QWidget* parent,
+													   const QString& relDisplayPath,
+													   const ConflictFileMeta& existingMeta,
+													   const ConflictFileMeta& incomingMeta,
+													   int remainingCount)
+{
+	const bool isDark = VeyonCore::useDarkMode();
+	QDialog dlg(parent);
+	dlg.setWindowTitle(fmText("Конфликт имён файлов", QStringLiteral("File name conflict")));
+	dlg.setMinimumWidth(520);
+
+	auto* root = new QVBoxLayout(&dlg);
+	root->setContentsMargins(16, 14, 16, 14);
+	root->setSpacing(12);
+
+	auto* header = new QLabel(
+		fmIsRu()
+			? QStringLiteral("<b>Файл уже существует:</b> %1<br/>Выберите, какой файл оставить.").arg(relDisplayPath.toHtmlEscaped())
+			: QStringLiteral("<b>File already exists:</b> %1<br/>Choose which file to keep.").arg(relDisplayPath.toHtmlEscaped()),
+		&dlg);
+	header->setWordWrap(true);
+	root->addWidget(header);
+
+	auto* cards = new QHBoxLayout();
+	cards->setSpacing(10);
+
+	const QString cardStyle = isDark
+								  ? QStringLiteral("QFrame { background-color: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; }")
+								  : QStringLiteral("QFrame { background-color: rgba(0,0,0,0.03); border: 1px solid rgba(0,0,0,0.12); border-radius: 8px; }");
+
+	auto makeCard = [&](const QString& title, const ConflictFileMeta& meta) {
+		auto* frame = new QFrame(&dlg);
+		frame->setStyleSheet(cardStyle);
+		auto* fl = new QVBoxLayout(frame);
+		fl->setContentsMargins(12, 10, 12, 10);
+		fl->setSpacing(4);
+
+		auto* titleLabel = new QLabel(QStringLiteral("<b>%1</b>").arg(title.toHtmlEscaped()), frame);
+		titleLabel->setStyleSheet(QStringLiteral("border: none; background: transparent;"));
+		fl->addWidget(titleLabel);
+
+		const QString sizeStr = QLocale().formattedDataSize(meta.size, 1, QLocale::DataSizeTraditionalFormat);
+		QString details = fmIsRu()
+							  ? QStringLiteral("Источник: <b>%1</b><br/>Размер: %2<br/>Изменён: %3")
+									.arg(meta.sourceLabel.toHtmlEscaped(), sizeStr, formatConflictDate(meta.modifiedSecs))
+							  : QStringLiteral("Source: <b>%1</b><br/>Size: %2<br/>Modified: %3")
+									.arg(meta.sourceLabel.toHtmlEscaped(), sizeStr, formatConflictDate(meta.modifiedSecs));
+		if (meta.createdSecs > 0)
+		{
+			details += fmIsRu()
+						   ? QStringLiteral("<br/>Создан: %1").arg(formatConflictDate(meta.createdSecs))
+						   : QStringLiteral("<br/>Created: %1").arg(formatConflictDate(meta.createdSecs));
+		}
+
+		auto* bodyLabel = new QLabel(details, frame);
+		bodyLabel->setWordWrap(true);
+		bodyLabel->setStyleSheet(QStringLiteral("border: none; background: transparent;"));
+		fl->addWidget(bodyLabel);
+		fl->addStretch(1);
+		return frame;
+	};
+
+	cards->addWidget(makeCard(fmText("Существующий файл", QStringLiteral("Existing file")), existingMeta), 1);
+	cards->addWidget(makeCard(fmText("Новый файл", QStringLiteral("Incoming file")), incomingMeta), 1);
+	root->addLayout(cards);
+
+	QCheckBox* applyAllCheck = nullptr;
+	if (remainingCount > 0)
+	{
+		applyAllCheck = new QCheckBox(
+			fmIsRu() ? QStringLiteral("Применить этот выбор ко всем оставшимся конфликтам (%1)").arg(remainingCount)
+					 : QStringLiteral("Apply this choice to all remaining conflicts (%1)").arg(remainingCount),
+			&dlg);
+		root->addWidget(applyAllCheck);
+	}
+
+	auto* btnRow = new QHBoxLayout();
+	btnRow->setSpacing(8);
+
+	FileConflictChoice chosen = FileConflictChoice::CancelAll;
+
+	auto* cancelBtn = new QPushButton(fmText("Отмена", QStringLiteral("Cancel")), &dlg);
+	QObject::connect(cancelBtn, &QPushButton::clicked, &dlg, [&]() {
+		chosen = FileConflictChoice::CancelAll;
+		dlg.reject();
+	});
+	btnRow->addWidget(cancelBtn);
+
+	btnRow->addStretch(1);
+
+	auto* keepExistingBtn = new QPushButton(fmText("Оставить существующий", QStringLiteral("Keep existing")), &dlg);
+	QObject::connect(keepExistingBtn, &QPushButton::clicked, &dlg, [&]() {
+		chosen = FileConflictChoice::KeepExisting;
+		dlg.accept();
+	});
+	btnRow->addWidget(keepExistingBtn);
+
+	auto* replaceBtn = new QPushButton(fmText("Заменить новым", QStringLiteral("Replace with new")), &dlg);
+	QObject::connect(replaceBtn, &QPushButton::clicked, &dlg, [&]() {
+		chosen = FileConflictChoice::ReplaceWithNew;
+		dlg.accept();
+	});
+	btnRow->addWidget(replaceBtn);
+
+	auto* keepBothBtn = new QPushButton(fmText("Оставить оба", QStringLiteral("Keep both")), &dlg);
+	keepBothBtn->setDefault(true);
+	QObject::connect(keepBothBtn, &QPushButton::clicked, &dlg, [&]() {
+		chosen = FileConflictChoice::KeepBoth;
+		dlg.accept();
+	});
+	btnRow->addWidget(keepBothBtn);
+
+	root->addLayout(btnRow);
+
+	dlg.exec();
+	return {chosen, applyAllCheck && applyAllCheck->isChecked()};
+}
+}
+
+
+
+void FileManagerWindow::resolveStagedDownloads()
+{
+	if (m_stagedDownload.active == false || !m_stagedDownload.tempDir)
+	{
+		clearStagedDownloadState();
+		setTransferBusy(false);
+		return;
+	}
+
+	struct StagedItem
+	{
+		QString stagedPath;
+		QString targetPath;
+		QString relDisplayPath;
+		QString pcFolder;
+		QString pcDisplayName;
+		ComputerControlInterface::Pointer cci;
+		QString remoteDirHint;
+		bool isMultiPc = false;
+		QString fileName;
+		qint64 size = 0;
+		qint64 remoteModifiedSecs = 0;
+	};
+
+	QList<StagedItem> allItems;
+	QHash<QString, QList<int>> itemsByTarget;
+	QStringList targetOrder;
+
+	for (const auto& job : std::as_const(m_stagedDownload.jobs))
+	{
+		QHash<QString, ComputerControlInterface::Pointer> pcByFolder;
+		for (const auto& cci : std::as_const(job.targetInterfaces))
+		{
+			if (cci)
+			{
+				pcByFolder.insert(FileCollectController::safeGroupingValue(cci->computerName()), cci);
+			}
+		}
+
+		QDir jobDir(job.targetLocalDir);
+		const auto pcFolders = jobDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+		for (const auto& pcFolder : pcFolders)
+		{
+			const auto cci = pcByFolder.value(pcFolder);
+			const QString pcDisplay = cci ? cci->computer().displayName() : pcFolder;
+			const QDir pcDir(jobDir.filePath(pcFolder));
+
+			QDirIterator it(pcDir.absolutePath(), QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+			while (it.hasNext())
+			{
+				const QString stagedPath = it.next();
+				const QString relFromPc = QDir::fromNativeSeparators(pcDir.relativeFilePath(stagedPath));
+				const QString relDisplay = job.destRelPrefix.isEmpty()
+											   ? relFromPc
+											   : (job.destRelPrefix + QLatin1Char('/') + relFromPc);
+				const QString targetPath = QDir(m_stagedDownload.targetLocalDir).filePath(relDisplay);
+				const QFileInfo fi(stagedPath);
+
+				QString remoteDirHint = QDir::fromNativeSeparators(job.sourceDir);
+				const int slashIdx = relFromPc.lastIndexOf(QLatin1Char('/'));
+				if (slashIdx >= 0)
+				{
+					remoteDirHint = RemoteFileSystemClient::joinPath(remoteDirHint, relFromPc.left(slashIdx));
+				}
+
+				StagedItem item;
+				item.stagedPath = stagedPath;
+				item.targetPath = targetPath;
+				item.relDisplayPath = relDisplay;
+				item.pcFolder = pcFolder;
+				item.pcDisplayName = pcDisplay;
+				item.cci = cci;
+				item.remoteDirHint = remoteDirHint;
+				item.isMultiPc = m_stagedDownload.multiPc;
+				item.fileName = fi.fileName();
+				item.size = fi.size();
+
+				const QString key = targetPath.toLower();
+				if (itemsByTarget.contains(key) == false)
+				{
+					targetOrder.append(key);
+				}
+				itemsByTarget[key].append(allItems.size());
+				allItems.append(std::move(item));
+			}
+		}
+	}
+
+	// Collect indices of conflicting items so we only query remote timestamps when actually needed
+	QSet<int> conflictIndices;
+	int conflictCount = 0;
+	for (const auto& key : std::as_const(targetOrder))
+	{
+		const auto& idxs = itemsByTarget[key];
+		const bool existsOnDisk = QFileInfo::exists(allItems.at(idxs.first()).targetPath);
+		if (idxs.size() > 1 || existsOnDisk)
+		{
+			conflictCount += existsOnDisk ? idxs.size() : (idxs.size() - 1);
+			for (int i : idxs)
+			{
+				conflictIndices.insert(i);
+			}
+		}
+	}
+
+	// Best-effort parallel fetch of remote modified timestamps (2.5s timeout) for conflicting files
+	if (conflictIndices.isEmpty() == false)
+	{
+		m_transferLabel->setText(fmText("Проверка дат конфликтующих файлов…",
+										tr("Checking dates of conflicting files...")));
+		QEventLoop loop;
+		QTimer timeoutTimer;
+		timeoutTimer.setSingleShot(true);
+		QList<RemoteFileSystemClient*> tempClients;
+		QHash<QUuid, QPair<QString, QString>> reqToPcAndDir;
+		QHash<QString, qint64> modifiedMap;
+		int pending = 0;
+
+		auto maybeQuit = [&]() {
+			if (pending <= 0)
+			{
+				loop.quit();
+			}
+		};
+
+		// Group unique (cci, remoteDir) lookups
+		struct DirLookup
+		{
+			ComputerControlInterface::Pointer cci;
+			QString pcFolder;
+			QString relOrAbsDir;
+			bool isMultiPc = false;
+		};
+		QHash<QString, DirLookup> uniqueLookups;
+		for (int i : std::as_const(conflictIndices))
+		{
+			const auto& it = allItems.at(i);
+			if (it.cci.isNull() || it.remoteDirHint.isEmpty())
+			{
+				continue;
+			}
+			const QString lkey = it.pcFolder + QLatin1Char('\n') + it.remoteDirHint.toLower();
+			if (uniqueLookups.contains(lkey) == false)
+			{
+				uniqueLookups.insert(lkey, DirLookup{it.cci, it.pcFolder, it.remoteDirHint, it.isMultiPc});
+			}
+		}
+
+		QHash<ComputerControlInterface::Pointer, RemoteFileSystemClient*> clientByCci;
+		for (auto it = uniqueLookups.cbegin(); it != uniqueLookups.cend(); ++it)
+		{
+			const auto& lk = it.value();
+			auto* client = clientByCci.value(lk.cci, nullptr);
+			if (client == nullptr)
+			{
+				client = new RemoteFileSystemClient(lk.cci, this);
+				tempClients.append(client);
+				clientByCci.insert(lk.cci, client);
+
+				connect(client, &RemoteFileSystemClient::directoryListed,
+						&loop, [&](QUuid reqId, const QString&, const QList<RemoteFileSystem::Entry>& entries) {
+							const auto info = reqToPcAndDir.take(reqId);
+							for (const auto& e : entries)
+							{
+								if (e.modifiedSecs > 0)
+								{
+									modifiedMap.insert(
+										info.first + QLatin1Char('\n') + info.second.toLower() + QLatin1Char('\n') + e.name.toLower(),
+										e.modifiedSecs);
+								}
+							}
+							pending--;
+							maybeQuit();
+						});
+				connect(client, &RemoteFileSystemClient::directoryListFailed,
+						&loop, [&](QUuid reqId, const QString&, RemoteFileSystem::ErrorCode, const QString&) {
+							reqToPcAndDir.remove(reqId);
+							pending--;
+							maybeQuit();
+						});
+			}
+
+			QString queryDir = lk.relOrAbsDir;
+			if (lk.isMultiPc)
+			{
+				QString peerHome;
+				for (auto pit = m_peerInterfaces.cbegin(); pit != m_peerInterfaces.cend(); ++pit)
+				{
+					if (pit.value() == lk.cci && m_peerStdPaths.contains(pit.key()))
+					{
+						peerHome = m_peerStdPaths.value(pit.key()).home;
+						break;
+					}
+				}
+				if (peerHome.isEmpty() && lk.cci == m_activeInterface)
+				{
+					peerHome = m_remoteStdPaths.home;
+				}
+				if (peerHome.isEmpty() == false)
+				{
+					const QString rel = RemoteFileSystemClient::normalizePathRelativeToHome(queryDir, m_remoteStdPaths);
+					queryDir = rel.isEmpty() ? peerHome : RemoteFileSystemClient::joinPath(peerHome, rel);
+				}
+			}
+
+			const auto reqId = client->requestListDirectory(queryDir, true);
+			reqToPcAndDir.insert(reqId, {lk.pcFolder, lk.relOrAbsDir});
+			pending++;
+		}
+
+		if (pending > 0)
+		{
+			connect(&timeoutTimer, &QTimer::timeout, &loop, &QEventLoop::quit);
+			timeoutTimer.start(2500);
+			loop.exec();
+		}
+		qDeleteAll(tempClients);
+
+		for (int i : std::as_const(conflictIndices))
+		{
+			auto& item = allItems[i];
+			const QString mkey = item.pcFolder + QLatin1Char('\n') + item.remoteDirHint.toLower() + QLatin1Char('\n') + item.fileName.toLower();
+			item.remoteModifiedSecs = modifiedMap.value(mkey, 0);
+		}
+	}
+
+	int savedCount = 0;
+	int keptBothCount = 0;
+	int replacedCount = 0;
+	int skippedCount = 0;
+	int resolvedConflicts = 0;
+	bool applyToAll = false;
+	FileConflictChoice savedChoice = FileConflictChoice::KeepBoth;
+	bool cancelledAll = false;
+
+	for (const auto& key : std::as_const(targetOrder))
+	{
+		const auto& idxs = itemsByTarget[key];
+		const QString targetPath = allItems.at(idxs.first()).targetPath;
+
+		ConflictFileMeta currentMeta;
+		bool hasCurrent = false;
+		if (QFileInfo::exists(targetPath))
+		{
+			const QFileInfo existingFi(targetPath);
+			currentMeta.sourceLabel = fmText("Уже на Mac", QStringLiteral("Already on Mac"));
+			currentMeta.size = existingFi.size();
+			currentMeta.modifiedSecs = existingFi.lastModified().toSecsSinceEpoch();
+			const auto birth = existingFi.birthTime();
+			currentMeta.createdSecs = birth.isValid() ? birth.toSecsSinceEpoch() : 0;
+			hasCurrent = true;
+		}
+
+		for (int idx : idxs)
+		{
+			if (cancelledAll)
+			{
+				break;
+			}
+
+			const auto& incoming = allItems.at(idx);
+			if (hasCurrent == false)
+			{
+				if (moveFileReplace(incoming.stagedPath, targetPath))
+				{
+					const QFileInfo savedFi(targetPath);
+					currentMeta.sourceLabel = incoming.pcDisplayName;
+					currentMeta.size = incoming.size;
+					currentMeta.modifiedSecs = incoming.remoteModifiedSecs > 0
+												   ? incoming.remoteModifiedSecs
+												   : savedFi.lastModified().toSecsSinceEpoch();
+					currentMeta.createdSecs = 0;
+					hasCurrent = true;
+					savedCount++;
+				}
+				continue;
+			}
+
+			ConflictFileMeta incomingMeta;
+			incomingMeta.sourceLabel = incoming.pcDisplayName;
+			incomingMeta.size = incoming.size;
+			incomingMeta.modifiedSecs = incoming.remoteModifiedSecs;
+			incomingMeta.createdSecs = 0;
+
+			FileConflictChoice choice = savedChoice;
+			if (applyToAll == false)
+			{
+				const int remaining = qMax(0, conflictCount - resolvedConflicts - 1);
+				const auto res = showFileConflictDialog(this, incoming.relDisplayPath, currentMeta, incomingMeta, remaining);
+				choice = res.first;
+				if (res.second && choice != FileConflictChoice::CancelAll)
+				{
+					applyToAll = true;
+					savedChoice = choice;
+				}
+			}
+			resolvedConflicts++;
+
+			switch (choice)
+			{
+			case FileConflictChoice::KeepBoth:
+			{
+				const QString altPath = uniqueKeepBothPath(targetPath, incoming.pcDisplayName);
+				if (altPath.isEmpty() == false && moveFileReplace(incoming.stagedPath, altPath))
+				{
+					keptBothCount++;
+					savedCount++;
+				}
+				else
+				{
+					skippedCount++;
+				}
+				break;
+			}
+			case FileConflictChoice::KeepExisting:
+				skippedCount++;
+				break;
+			case FileConflictChoice::ReplaceWithNew:
+				if (moveFileReplace(incoming.stagedPath, targetPath))
+				{
+					currentMeta = incomingMeta;
+					replacedCount++;
+					savedCount++;
+				}
+				else
+				{
+					skippedCount++;
+				}
+				break;
+			case FileConflictChoice::CancelAll:
+				cancelledAll = true;
+				break;
+			}
+		}
+	}
+
+	clearStagedDownloadState();
+	setTransferBusy(false);
+
+	if (cancelledAll)
+	{
+		m_statusLabel->setText(fmIsRu()
+								   ? QStringLiteral("Скачивание прервано при разборе конфликтов. Сохранено: %1.").arg(savedCount)
+								   : tr("Download stopped during conflict resolution. Saved: %1.").arg(savedCount));
+	}
+	else if (keptBothCount > 0 || replacedCount > 0 || skippedCount > 0)
+	{
+		m_statusLabel->setText(fmIsRu()
+								   ? QStringLiteral("Скачано: %1 (оставлено оба: %2, заменено: %3, пропущено: %4).")
+										 .arg(savedCount).arg(keptBothCount).arg(replacedCount).arg(skippedCount)
+								   : tr("Downloaded: %1 (kept both: %2, replaced: %3, skipped: %4).")
+										 .arg(savedCount).arg(keptBothCount).arg(replacedCount).arg(skippedCount));
+	}
+	else
+	{
+		m_statusLabel->setText(fmIsRu()
+								   ? QStringLiteral("Скачивание завершено (%1 файлов).").arg(savedCount)
+								   : tr("Download finished (%1 files).").arg(savedCount));
+	}
+}
+
+
+
 void FileManagerWindow::startRelayTransfer(const QStringList& sourcePaths,
 										   bool sourceIsLeft,
 										   const QString& targetRemoteDir,
@@ -2114,6 +2692,34 @@ void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, cons
 		return;
 	}
 
+	clearStagedDownloadState();
+	const bool downloadFromAll = (!sourceIsLeft && m_downloadFromAllCheck && m_downloadFromAllCheck->isChecked() && m_interfaces.size() > 1);
+	const bool groupByPc = (downloadFromAll && m_groupByComputerCheck && m_groupByComputerCheck->isChecked());
+	if (groupByPc == false)
+	{
+		auto tempDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/veyon-dl-XXXXXX"));
+		if (tempDir->isValid())
+		{
+			m_stagedDownload.active = true;
+			m_stagedDownload.targetLocalDir = targetLocalDir;
+			m_stagedDownload.sourceIsLeft = sourceIsLeft;
+			m_stagedDownload.multiPc = downloadFromAll;
+			m_stagedDownload.tempDir = std::move(tempDir);
+
+			for (int i = 0; i < jobs.size(); ++i)
+			{
+				auto& job = jobs[i];
+				const QString stagingDir = m_stagedDownload.tempDir->filePath(QStringLiteral("job-%1").arg(i));
+				QDir().mkpath(stagingDir);
+				if (job.subfolderMode == FileCollectController::SubfolderHandling::Recursive)
+				{
+					job.destRelPrefix = job.label;
+				}
+				job.targetLocalDir = stagingDir;
+			}
+		}
+	}
+
 	m_downloadQueue = std::move(jobs);
 	m_downloadJobIndex = 0;
 	m_downloadJobTotal = m_downloadQueue.size();
@@ -2134,6 +2740,7 @@ void FileManagerWindow::startNextDownloadJob()
 		m_downloadJobIndex = 0;
 		m_downloadJobTotal = 0;
 		clearRelayState();
+		clearStagedDownloadState();
 		setTransferBusy(false);
 		return;
 	}
@@ -2144,11 +2751,12 @@ void FileManagerWindow::startNextDownloadJob()
 		m_downloadInProgress = false;
 		m_downloadQueue.clear();
 		clearRelayState();
+		clearStagedDownloadState();
 		setTransferBusy(false);
 		return;
 	}
 
-	const DownloadJob job = m_downloadQueue.takeFirst();
+	DownloadJob job = m_downloadQueue.takeFirst();
 	m_downloadJobIndex++;
 
 	if (job.subfolderMode == FileCollectController::SubfolderHandling::Recursive)
@@ -2157,6 +2765,7 @@ void FileManagerWindow::startNextDownloadJob()
 	}
 
 	const bool isRelay = m_relay.active;
+	const bool isStaged = (!isRelay && m_stagedDownload.active);
 	const bool isLeftSingle = (!isRelay && job.sourceIsLeft);
 	const bool downloadFromAll = (!isRelay && !isLeftSingle && m_downloadFromAllCheck && m_downloadFromAllCheck->isChecked() && m_interfaces.size() > 1);
 	ComputerControlInterfaceList targets;
@@ -2211,8 +2820,15 @@ void FileManagerWindow::startNextDownloadJob()
 		m_downloadQueue.clear();
 		m_downloadInProgress = false;
 		clearRelayState();
+		clearStagedDownloadState();
 		setTransferBusy(false);
 		return;
+	}
+
+	if (isStaged)
+	{
+		job.targetInterfaces = targets;
+		m_stagedDownload.jobs.append(job);
 	}
 
 	// For multi-PC downloads, use a Home-relative path so every student PC resolves its own profile.
@@ -2229,7 +2845,7 @@ void FileManagerWindow::startNextDownloadJob()
 
 	ctrl->setCollectionName({});
 	ctrl->setCollectionDirectory(FileCollectController::CollectionDirectory::DestinationDirectory);
-	if (isRelay == false && downloadFromAll && m_groupByComputerCheck && m_groupByComputerCheck->isChecked())
+	if (isStaged || (isRelay == false && downloadFromAll && m_groupByComputerCheck && m_groupByComputerCheck->isChecked()))
 	{
 		// Group by computer name (DeviceName) so identical classroom logins like "KiberONE" never collide.
 		ctrl->setGroupingAttributes({

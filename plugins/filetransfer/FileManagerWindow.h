@@ -81,6 +81,19 @@ private:
 		FileCollectController::SubfolderHandling subfolderMode = FileCollectController::SubfolderHandling::NonRecursive;
 		QString label;
 		bool sourceIsLeft = false;
+		QString destRelPrefix;
+		QString effectiveSourceDir;
+		ComputerControlInterfaceList targetInterfaces;
+	};
+
+	struct StagedDownloadState
+	{
+		bool active = false;
+		QString targetLocalDir;
+		bool sourceIsLeft = false;
+		bool multiPc = false;
+		std::unique_ptr<QTemporaryDir> tempDir;
+		QList<DownloadJob> jobs;
 	};
 
 	struct RelayState
@@ -118,6 +131,8 @@ private:
 								bool refreshRight);
 	void beginRelayUploadPhase();
 	void clearRelayState();
+	void clearStagedDownloadState();
+	void resolveStagedDownloads();
 	void startNextDownloadJob();
 	void uploadSelectedLocal();
 	void downloadSelectedRemote();
@@ -185,6 +200,7 @@ private:
 	int m_downloadJobTotal = 0;
 	QString m_lastUploadRemoteDir;
 	RelayState m_relay;
+	StagedDownloadState m_stagedDownload;
 
 	// Header / toolbar controls
 	QComboBox* m_computerCombo = nullptr;

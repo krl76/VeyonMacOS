@@ -205,6 +205,12 @@ ${If} $R1 != ""
 	   SetErrorLevel 1
   ${EndIf}
 ${EndIf}
+# remove Veyon Master desktop shortcut so student PCs stay clean on install/update
+SetShellVarContext all
+Delete "$DESKTOP\Veyon Master.lnk"
+SetShellVarContext current
+Delete "$DESKTOP\Veyon Master.lnk"
+SetShellVarContext all
 ExecWait '"$INSTDIR\veyon-wcli.exe" service start'
 SectionEnd
 
@@ -219,7 +225,6 @@ ${If} ${Errors}
 CreateDirectory "$SMPROGRAMS\Veyon"
 CreateShortCut "$SMPROGRAMS\Veyon\Veyon Master.lnk" "$INSTDIR\${MAIN_APP_EXE}"
 ${EndIf}
-CreateShortCut "$DESKTOP\Veyon Master.lnk" "$INSTDIR\${MAIN_APP_EXE}"
 SectionEnd
 
 Section "Interception driver" SEC_INTERCEPTION

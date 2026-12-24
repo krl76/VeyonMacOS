@@ -27,7 +27,7 @@
 #endif
 
 #ifndef VEYON_FORK_RELEASE
-#define VEYON_FORK_RELEASE "4.11.7-macos.2"
+#define VEYON_FORK_RELEASE "4.11.7-macos.3"
 #endif
 
 namespace {
