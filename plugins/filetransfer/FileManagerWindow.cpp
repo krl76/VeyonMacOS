@@ -31,6 +31,7 @@
 #include <QScreen>
 #include <QSortFilterProxyModel>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
@@ -57,6 +58,29 @@ QString fmText(const char* ru, const QString& en)
 {
 	return fmIsRu() ? QString::fromUtf8(ru) : en;
 }
+
+bool findRemoteEntryRecursive(const RemoteFileSystemModel* model,
+							  const QString& targetPath,
+							  RemoteFileSystem::Entry& outEntry,
+							  const QModelIndex& parent = {})
+{
+	const int rows = model->rowCount(parent);
+	for (int row = 0; row < rows; ++row)
+	{
+		const QModelIndex idx = model->index(row, 0, parent);
+		const auto entry = model->entryForIndex(idx);
+		if (entry.path == targetPath)
+		{
+			outEntry = entry;
+			return true;
+		}
+		if (entry.isDir && model->hasChildren(idx) && findRemoteEntryRecursive(model, targetPath, outEntry, idx))
+		{
+			return true;
+		}
+	}
+	return false;
+}
 }
 
 FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
@@ -68,6 +92,9 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 	m_remoteClient(new RemoteFileSystemClient({}, this)),
 	m_remoteModel(new RemoteFileSystemModel(m_remoteClient, this)),
 	m_remoteProxy(new QSortFilterProxyModel(this)),
+	m_leftRemoteClient(new RemoteFileSystemClient({}, this)),
+	m_leftRemoteModel(new RemoteFileSystemModel(m_leftRemoteClient, this)),
+	m_leftRemoteProxy(new QSortFilterProxyModel(this)),
 	m_localModel(new QFileSystemModel(this))
 {
 	setAttribute(Qt::WA_DeleteOnClose);
@@ -86,7 +113,118 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 	m_localTreeView->setColumnWidth(1, 86);
 	m_localTreeView->setColumnWidth(3, 132);
 	updateLocalSidebar();
-	navigateLocal(QDir::homePath());
+	const QString defaultLocalDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+	navigateLocal(QFileInfo(defaultLocalDir).isDir() ? defaultLocalDir : QDir::homePath());
+
+	// Configure left remote model (PC-to-PC mode)
+	m_leftRemoteProxy->setSourceModel(m_leftRemoteModel);
+	m_leftRemoteProxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+	m_leftRemoteProxy->setFilterKeyColumn(RemoteFileSystemModel::NameColumn);
+	m_leftRemoteProxy->setRecursiveFilteringEnabled(true);
+	m_leftRemoteTreeView->setModel(m_leftRemoteProxy);
+	m_leftRemoteTreeView->setColumnHidden(RemoteFileSystemModel::TypeColumn, true);
+	m_leftRemoteTreeView->header()->setStretchLastSection(false);
+	m_leftRemoteTreeView->header()->setMinimumSectionSize(64);
+	m_leftRemoteTreeView->header()->setSectionResizeMode(RemoteFileSystemModel::NameColumn, QHeaderView::Stretch);
+	m_leftRemoteTreeView->header()->setSectionResizeMode(RemoteFileSystemModel::SizeColumn, QHeaderView::Fixed);
+	m_leftRemoteTreeView->header()->setSectionResizeMode(RemoteFileSystemModel::ModifiedColumn, QHeaderView::Fixed);
+	m_leftRemoteTreeView->setColumnWidth(RemoteFileSystemModel::SizeColumn, 86);
+	m_leftRemoteTreeView->setColumnWidth(RemoteFileSystemModel::ModifiedColumn, 132);
+
+	connect(m_leftRemoteClient, &RemoteFileSystemClient::standardPathsReceived,
+			this, [this](QUuid, const RemoteFileSystem::StandardPaths& paths) {
+				m_leftRemoteStdPaths = paths;
+				updateLeftRemoteSidebar();
+				if (m_initialLeftRemoteNavDone == false)
+				{
+					m_initialLeftRemoteNavDone = true;
+					navigateLeftRemote(paths.home.isEmpty() ? QStringLiteral("/") : paths.home, false);
+				}
+			});
+
+	connect(m_leftRemoteClient, &RemoteFileSystemClient::operationFinished,
+			this, [this](QUuid, RemoteFileSystem::Command cmd, bool success, const QString&, const QString& error) {
+				if (success == false)
+				{
+					showErrorBanner(error.isEmpty() ? fmText("Не удалось выполнить операцию на левом удалённом ПК.", tr("Remote operation failed.")) : error);
+					return;
+				}
+				hideErrorBanner();
+				if (cmd == RemoteFileSystem::Command::CreateDirectory ||
+					cmd == RemoteFileSystem::Command::RenameEntry ||
+					cmd == RemoteFileSystem::Command::DeleteEntries)
+				{
+					m_leftRemoteModel->refresh();
+				}
+			});
+
+	connect(m_leftRemoteModel, &RemoteFileSystemModel::rootPathChanged, this, [this](const QString& resolvedPath) {
+		hideErrorBanner();
+		updateLeftRemoteBreadcrumbs(resolvedPath);
+		if (isLeftRemoteMode())
+		{
+			m_statusLabel->setText(fmText("Левый ПК: ", tr("Left PC: ")) + resolvedPath);
+		}
+	});
+
+	connect(m_leftRemoteModel, &RemoteFileSystemModel::errorOccurred,
+			this, [this](RemoteFileSystem::ErrorCode, const QString& msg) {
+				if (isLeftRemoteMode())
+				{
+					showErrorBanner(msg);
+				}
+			});
+
+	// Finder -> Left Remote PC drop
+	connect(m_leftRemoteModel, &RemoteFileSystemModel::localUrlsDropped,
+			this, [this](const QList<QUrl>& urls, const QString& targetRemoteDir) {
+				if (m_leftRemoteInterface.isNull())
+				{
+					return;
+				}
+				if (m_transferActive)
+				{
+					showErrorBanner(fmText("Уже выполняется другая передача файлов.", tr("Another file transfer is already in progress.")));
+					return;
+				}
+				QStringList paths;
+				for (const auto& url : urls)
+				{
+					if (url.isLocalFile())
+					{
+						paths.append(url.toLocalFile());
+					}
+				}
+				if (paths.isEmpty())
+				{
+					return;
+				}
+				if (auto* ctrl = m_plugin->fileTransferController())
+				{
+					m_lastUploadRemoteDir = targetRemoteDir;
+					ctrl->clearDropTarget();
+					ctrl->setInterfaces({m_leftRemoteInterface});
+					ctrl->setFiles(paths);
+					ctrl->setDestinationDirectory(targetRemoteDir);
+					ctrl->setFlags(FileTransferController::Flags(FileTransferController::Transfer) | FileTransferController::OverwriteExistingFiles);
+					setTransferBusy(true, fmText("Загрузка на ", tr("Uploading to ")) + m_leftRemoteInterface->computer().displayName() + QStringLiteral("…"));
+					ctrl->start();
+				}
+			});
+
+	// Same-pane drag inside Left Remote PC: move entry into subfolder
+	connect(m_leftRemoteModel, &RemoteFileSystemModel::remotePathsDropped,
+			this, [this](const QStringList& remotePaths, const QString& targetRemoteDir) {
+				for (const auto& srcPath : remotePaths)
+				{
+					const QString fileName = RemoteFileSystemClient::fileName(srcPath);
+					const QString dstPath = RemoteFileSystemClient::joinPath(targetRemoteDir, fileName);
+					if (dstPath != srcPath)
+					{
+						m_leftRemoteClient->requestRenameEntry(srcPath, dstPath);
+					}
+				}
+			});
 
 	// Configure remote model
 	m_remoteProxy->setSourceModel(m_remoteModel);
@@ -199,18 +337,45 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 		connect(transferCtrl, &FileTransferController::progressChanged, this, [this](int pct) {
 			if (m_transferActive)
 			{
-				m_transferProgress->setValue(pct);
+				m_transferProgress->setValue(m_relay.active && m_relay.uploadingPhase ? (50 + pct / 2) : pct);
 			}
 		});
 		connect(transferCtrl, &FileTransferController::finished, this, [this]() {
-			if (m_transferActive)
+			if (m_transferActive == false)
 			{
+				return;
+			}
+			if (m_relay.active && m_relay.uploadingPhase)
+			{
+				const QString summary = fmIsRu()
+											? QStringLiteral("Передача завершена: %1 → %2").arg(m_relay.sourceLabel, m_relay.targetLabel)
+											: tr("Transfer finished: %1 → %2").arg(m_relay.sourceLabel, m_relay.targetLabel);
+				const bool refreshLeft = m_relay.refreshLeft;
+				const bool refreshRight = m_relay.refreshRight;
+				const QString targetDir = m_relay.targetRemoteDir;
+				clearRelayState();
 				setTransferBusy(false);
-				m_statusLabel->setText(fmText("Загрузка на удалённый ПК завершена.", tr("Upload finished.")));
-				if (m_lastUploadRemoteDir.isEmpty() == false)
+				m_statusLabel->setText(summary);
+				if (refreshLeft && isLeftRemoteMode())
 				{
-					m_remoteModel->refreshPath(m_lastUploadRemoteDir);
+					m_leftRemoteModel->refreshPath(targetDir);
 				}
+				if (refreshRight)
+				{
+					m_remoteModel->refreshPath(targetDir);
+				}
+				return;
+			}
+			setTransferBusy(false);
+			m_statusLabel->setText(fmText("Загрузка на удалённый ПК завершена.", tr("Upload finished.")));
+			if (isLeftRemoteMode() && m_lastUploadRemoteDir.isEmpty() == false &&
+				m_lastUploadRemoteDir == m_leftRemoteModel->rootPath())
+			{
+				m_leftRemoteModel->refreshPath(m_lastUploadRemoteDir);
+			}
+			if (m_lastUploadRemoteDir.isEmpty() == false)
+			{
+				m_remoteModel->refreshPath(m_lastUploadRemoteDir);
 			}
 		});
 		connect(transferCtrl, &FileTransferController::errorOccurred, this, [this](const QString& msg) {
@@ -226,7 +391,11 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 			{
 				const int total = qMax(1, m_downloadJobTotal);
 				const int done = qMax(0, m_downloadJobIndex - 1);
-				const int overall = (done * 100 + collectCtrl->overallProgress()) / total;
+				int overall = (done * 100 + collectCtrl->overallProgress()) / total;
+				if (m_relay.active && m_relay.downloadingPhase)
+				{
+					overall /= 2;
+				}
 				m_transferProgress->setValue(qBound(0, overall, 100));
 			}
 			else if (m_transferActive)
@@ -247,6 +416,11 @@ FileManagerWindow::FileManagerWindow(FileTransferPlugin* plugin,
 				m_downloadInProgress = false;
 				m_downloadJobIndex = 0;
 				m_downloadJobTotal = 0;
+				if (m_relay.active && m_relay.downloadingPhase)
+				{
+					beginRelayUploadPhase();
+					return;
+				}
 				setTransferBusy(false);
 				m_statusLabel->setText(fmText("Скачивание завершено.", tr("Download finished.")));
 			}
@@ -298,9 +472,25 @@ FileManagerWindow::~FileManagerWindow() = default;
 
 void FileManagerWindow::closeEvent(QCloseEvent* event)
 {
+	if (m_transferActive)
+	{
+		if (auto* t = m_plugin->fileTransferController(); t && t->isRunning())
+		{
+			t->stop();
+		}
+		if (auto* c = m_plugin->fileCollectController(); c && c->isRunning())
+		{
+			c->stop();
+		}
+	}
+	clearRelayState();
 	if (m_remoteClient)
 	{
 		m_remoteClient->stopRemoteWorker();
+	}
+	if (m_leftRemoteClient && m_leftRemoteInterface && m_leftRemoteInterface != m_activeInterface)
+	{
+		m_leftRemoteClient->stopRemoteWorker();
 	}
 	QMainWindow::closeEvent(event);
 }
@@ -309,6 +499,100 @@ void FileManagerWindow::closeEvent(QCloseEvent* event)
 
 bool FileManagerWindow::eventFilter(QObject* watched, QEvent* event)
 {
+	// Cross-pane PC-to-PC drag & drop: Left Remote PC -> Right Remote PC
+	if (m_remoteTreeView && watched == m_remoteTreeView->viewport())
+	{
+		if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove)
+		{
+			auto* dragEvent = static_cast<QDragMoveEvent*>(event);
+			if (m_leftRemoteTreeView && dragEvent->source() == m_leftRemoteTreeView &&
+				dragEvent->mimeData() &&
+				dragEvent->mimeData()->hasFormat(QString::fromLatin1(RemoteFileSystemModel::RemotePathsMimeType)))
+			{
+				dragEvent->acceptProposedAction();
+				return true;
+			}
+		}
+		else if (event->type() == QEvent::Drop)
+		{
+			auto* dropEvent = static_cast<QDropEvent*>(event);
+			if (m_leftRemoteTreeView && dropEvent->source() == m_leftRemoteTreeView &&
+				dropEvent->mimeData() &&
+				dropEvent->mimeData()->hasFormat(QString::fromLatin1(RemoteFileSystemModel::RemotePathsMimeType)))
+			{
+				QByteArray encoded = dropEvent->mimeData()->data(QString::fromLatin1(RemoteFileSystemModel::RemotePathsMimeType));
+				QDataStream stream(&encoded, QIODevice::ReadOnly);
+				QStringList remotePaths;
+				stream >> remotePaths;
+
+				QString targetRemoteDir = m_remoteModel->rootPath();
+				const QModelIndex proxyIdx = m_remoteTreeView->indexAt(dropEvent->position().toPoint());
+				if (proxyIdx.isValid())
+				{
+					const auto entry = m_remoteModel->entryForIndex(m_remoteProxy->mapToSource(proxyIdx));
+					if (entry.isNavigableFolder())
+					{
+						targetRemoteDir = entry.path;
+					}
+				}
+
+				if (remotePaths.isEmpty() == false)
+				{
+					startRelayTransfer(remotePaths, /*sourceIsLeft=*/true, targetRemoteDir, /*targetIsLeft=*/false);
+					dropEvent->acceptProposedAction();
+					return true;
+				}
+			}
+		}
+	}
+
+	// Cross-pane PC-to-PC drag & drop: Right Remote PC -> Left Remote PC
+	if (m_leftRemoteTreeView && watched == m_leftRemoteTreeView->viewport())
+	{
+		if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove)
+		{
+			auto* dragEvent = static_cast<QDragMoveEvent*>(event);
+			if (m_remoteTreeView && dragEvent->source() == m_remoteTreeView &&
+				dragEvent->mimeData() &&
+				dragEvent->mimeData()->hasFormat(QString::fromLatin1(RemoteFileSystemModel::RemotePathsMimeType)))
+			{
+				dragEvent->acceptProposedAction();
+				return true;
+			}
+		}
+		else if (event->type() == QEvent::Drop)
+		{
+			auto* dropEvent = static_cast<QDropEvent*>(event);
+			if (m_remoteTreeView && dropEvent->source() == m_remoteTreeView &&
+				dropEvent->mimeData() &&
+				dropEvent->mimeData()->hasFormat(QString::fromLatin1(RemoteFileSystemModel::RemotePathsMimeType)))
+			{
+				QByteArray encoded = dropEvent->mimeData()->data(QString::fromLatin1(RemoteFileSystemModel::RemotePathsMimeType));
+				QDataStream stream(&encoded, QIODevice::ReadOnly);
+				QStringList remotePaths;
+				stream >> remotePaths;
+
+				QString targetRemoteDir = m_leftRemoteModel->rootPath();
+				const QModelIndex proxyIdx = m_leftRemoteTreeView->indexAt(dropEvent->position().toPoint());
+				if (proxyIdx.isValid())
+				{
+					const auto entry = m_leftRemoteModel->entryForIndex(m_leftRemoteProxy->mapToSource(proxyIdx));
+					if (entry.isNavigableFolder())
+					{
+						targetRemoteDir = entry.path;
+					}
+				}
+
+				if (remotePaths.isEmpty() == false)
+				{
+					startRelayTransfer(remotePaths, /*sourceIsLeft=*/false, targetRemoteDir, /*targetIsLeft=*/true);
+					dropEvent->acceptProposedAction();
+					return true;
+				}
+			}
+		}
+	}
+
 	// Accept drops of remote items onto the local tree view to trigger download
 	if (watched == m_localTreeView->viewport())
 	{
@@ -427,15 +711,20 @@ void FileManagerWindow::setupUi()
 
 	m_refreshBtn = new QToolButton(central);
 	m_refreshBtn->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-	m_refreshBtn->setToolTip(fmText("Обновить удалённую папку", tr("Refresh remote folder")));
+	m_refreshBtn->setToolTip(fmText("Обновить удалённые папки", tr("Refresh remote folders")));
 	connect(m_refreshBtn, &QToolButton::clicked, this, [this]() {
 		m_remoteModel->refresh();
+		if (isLeftRemoteMode())
+		{
+			m_leftRemoteModel->refresh();
+		}
 	});
 	topBar->addWidget(m_refreshBtn);
 
 	m_showHiddenCheck = new QCheckBox(fmText("Скрытые файлы", tr("Show hidden")), central);
 	connect(m_showHiddenCheck, &QCheckBox::toggled, this, [this](bool checked) {
 		m_remoteModel->setShowHidden(checked);
+		m_leftRemoteModel->setShowHidden(checked);
 		auto filters = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::AllDirs;
 		if (checked)
 		{
@@ -542,7 +831,7 @@ void FileManagerWindow::setupUi()
 	m_mainSplitter->setHandleWidth(6);
 	m_mainSplitter->setChildrenCollapsible(false);
 
-	// --- LEFT PANE (LOCAL) ---
+	// --- LEFT PANE (LOCAL MAC OR SECOND REMOTE PC) ---
 	m_localPane = new QWidget(m_mainSplitter);
 	auto* localLayout = new QVBoxLayout(m_localPane);
 	localLayout->setContentsMargins(0, 0, 6, 0);
@@ -550,12 +839,73 @@ void FileManagerWindow::setupUi()
 
 	auto* localHeader = new QHBoxLayout();
 	localHeader->setSpacing(6);
-	auto* localTitle = new QLabel(fmText("Этот компьютер", tr("This computer")), m_localPane);
-	QFont boldFont = localTitle->font();
+	QFont boldFont = font();
 	boldFont.setBold(true);
-	localTitle->setFont(boldFont);
-	localHeader->addWidget(localTitle);
+
+	if (m_interfaces.size() > 1)
+	{
+		m_leftSourceCombo = new QComboBox(m_localPane);
+		m_leftSourceCombo->setMinimumWidth(180);
+		m_leftSourceCombo->setMaximumWidth(280);
+		m_leftSourceCombo->setToolTip(fmText("Выберите «Мой Mac» или другой ученический ПК для перетаскивания файлов между ноутбуками",
+											 tr("Choose 'This Mac' or another student PC to drag & drop files between laptops")));
+		m_leftSourceCombo->addItem(style()->standardIcon(QStyle::SP_DirHomeIcon),
+								   fmText("Мой Mac", tr("This Mac")), -1);
+		for (int i = 0; i < m_interfaces.size(); ++i)
+		{
+			const auto& cci = m_interfaces.at(i);
+			QString label = cci->computer().displayName();
+			if (cci->userLoginName().isEmpty() == false)
+			{
+				label += QStringLiteral(" (%1)").arg(cci->userLoginName());
+			}
+			m_leftSourceCombo->addItem(style()->standardIcon(QStyle::SP_DesktopIcon), label, i);
+		}
+		connect(m_leftSourceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+				this, &FileManagerWindow::setLeftSourceIndex);
+		localHeader->addWidget(m_leftSourceCombo);
+	}
+	else
+	{
+		auto* localTitle = new QLabel(fmText("Этот компьютер", tr("This computer")), m_localPane);
+		localTitle->setFont(boldFont);
+		localHeader->addWidget(localTitle);
+	}
+
+	m_leftRemoteBackBtn = new QToolButton(m_localPane);
+	m_leftRemoteBackBtn->setIcon(QIcon(QStringLiteral(":/core/go-previous%1.png").arg(darkSuffix)));
+	m_leftRemoteBackBtn->setToolTip(fmText("Назад", tr("Back")));
+	m_leftRemoteBackBtn->setEnabled(false);
+	m_leftRemoteBackBtn->setVisible(false);
+	connect(m_leftRemoteBackBtn, &QToolButton::clicked, this, &FileManagerWindow::navigateLeftRemoteBack);
+	localHeader->addWidget(m_leftRemoteBackBtn);
+
+	m_leftRemoteForwardBtn = new QToolButton(m_localPane);
+	m_leftRemoteForwardBtn->setIcon(QIcon(QStringLiteral(":/core/go-next%1.png").arg(darkSuffix)));
+	m_leftRemoteForwardBtn->setToolTip(fmText("Вперёд", tr("Forward")));
+	m_leftRemoteForwardBtn->setEnabled(false);
+	m_leftRemoteForwardBtn->setVisible(false);
+	connect(m_leftRemoteForwardBtn, &QToolButton::clicked, this, &FileManagerWindow::navigateLeftRemoteForward);
+	localHeader->addWidget(m_leftRemoteForwardBtn);
+
+	m_leftRemoteUpBtn = new QToolButton(m_localPane);
+	m_leftRemoteUpBtn->setIcon(QIcon(QStringLiteral(":/core/go-up%1.png").arg(darkSuffix)));
+	m_leftRemoteUpBtn->setToolTip(fmText("На уровень вверх", tr("Parent folder")));
+	m_leftRemoteUpBtn->setVisible(false);
+	connect(m_leftRemoteUpBtn, &QToolButton::clicked, this, &FileManagerWindow::navigateLeftRemoteUp);
+	localHeader->addWidget(m_leftRemoteUpBtn);
+
 	localHeader->addStretch(1);
+
+	m_leftRemoteFilterEdit = new QLineEdit(m_localPane);
+	m_leftRemoteFilterEdit->setPlaceholderText(fmText("Фильтр…", tr("Filter…")));
+	m_leftRemoteFilterEdit->setClearButtonEnabled(true);
+	m_leftRemoteFilterEdit->setMaximumWidth(160);
+	m_leftRemoteFilterEdit->setVisible(false);
+	connect(m_leftRemoteFilterEdit, &QLineEdit::textChanged, this, [this](const QString& text) {
+		m_leftRemoteProxy->setFilterFixedString(text);
+	});
+	localHeader->addWidget(m_leftRemoteFilterEdit);
 
 	m_localUpBtn = new QToolButton(m_localPane);
 	m_localUpBtn->setIcon(QIcon(QStringLiteral(":/core/go-up%1.png").arg(darkSuffix)));
@@ -564,8 +914,16 @@ void FileManagerWindow::setupUi()
 	localHeader->addWidget(m_localUpBtn);
 	localLayout->addLayout(localHeader);
 
+	m_leftStack = new QStackedWidget(m_localPane);
+
+	// Page 0: Local Mac
+	auto* localPage = new QWidget(m_leftStack);
+	auto* localPageLayout = new QVBoxLayout(localPage);
+	localPageLayout->setContentsMargins(0, 0, 0, 0);
+	localPageLayout->setSpacing(6);
+
 	// Fixed-height path bar row matching remote breadcrumb height so both trees align pixel-for-pixel
-	m_localPathEdit = new QLineEdit(m_localPane);
+	m_localPathEdit = new QLineEdit(localPage);
 	m_localPathEdit->setFixedHeight(30);
 	connect(m_localPathEdit, &QLineEdit::returnPressed, this, [this]() {
 		const auto p = m_localPathEdit->text().trimmed();
@@ -574,9 +932,9 @@ void FileManagerWindow::setupUi()
 			navigateLocal(p);
 		}
 	});
-	localLayout->addWidget(m_localPathEdit);
+	localPageLayout->addWidget(m_localPathEdit);
 
-	auto* localSplitter = new QSplitter(Qt::Horizontal, m_localPane);
+	auto* localSplitter = new QSplitter(Qt::Horizontal, localPage);
 	localSplitter->setHandleWidth(5);
 	localSplitter->setChildrenCollapsible(false);
 	m_localSidebar = new QListWidget(localSplitter);
@@ -628,7 +986,78 @@ void FileManagerWindow::setupUi()
 	localSplitter->setStretchFactor(0, 0);
 	localSplitter->setStretchFactor(1, 1);
 	localSplitter->setSizes({168, 520});
-	localLayout->addWidget(localSplitter, 1);
+	localPageLayout->addWidget(localSplitter, 1);
+	m_leftStack->addWidget(localPage);
+
+	// Page 1: Second Remote PC (PC-to-PC drag & drop)
+	auto* leftRemotePage = new QWidget(m_leftStack);
+	auto* leftRemotePageLayout = new QVBoxLayout(leftRemotePage);
+	leftRemotePageLayout->setContentsMargins(0, 0, 0, 0);
+	leftRemotePageLayout->setSpacing(6);
+
+	m_leftRemoteBreadcrumbBar = new QWidget(leftRemotePage);
+	m_leftRemoteBreadcrumbBar->setObjectName(QStringLiteral("fmPathBar"));
+	m_leftRemoteBreadcrumbBar->setFixedHeight(30);
+	m_leftRemoteBreadcrumbLayout = new QHBoxLayout(m_leftRemoteBreadcrumbBar);
+	m_leftRemoteBreadcrumbLayout->setContentsMargins(6, 0, 6, 0);
+	m_leftRemoteBreadcrumbLayout->setSpacing(2);
+	m_leftRemoteBreadcrumbLayout->addStretch(1);
+	leftRemotePageLayout->addWidget(m_leftRemoteBreadcrumbBar);
+
+	auto* leftRemoteSplitter = new QSplitter(Qt::Horizontal, leftRemotePage);
+	leftRemoteSplitter->setHandleWidth(5);
+	leftRemoteSplitter->setChildrenCollapsible(false);
+	m_leftRemoteSidebar = new QListWidget(leftRemoteSplitter);
+	m_leftRemoteSidebar->setMinimumWidth(155);
+	m_leftRemoteSidebar->setMaximumWidth(195);
+	m_leftRemoteSidebar->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_leftRemoteSidebar->setIconSize(QSize(16, 16));
+	m_leftRemoteSidebar->setSpacing(1);
+	connect(m_leftRemoteSidebar, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+		if (item)
+		{
+			navigateLeftRemote(item->data(Qt::UserRole).toString());
+		}
+	});
+
+	m_leftRemoteTreeView = new QTreeView(leftRemoteSplitter);
+	m_leftRemoteTreeView->setAlternatingRowColors(true);
+	m_leftRemoteTreeView->setSortingEnabled(true);
+	m_leftRemoteTreeView->sortByColumn(RemoteFileSystemModel::NameColumn, Qt::AscendingOrder);
+	m_leftRemoteTreeView->setUniformRowHeights(true);
+	m_leftRemoteTreeView->setIconSize(QSize(16, 16));
+	m_leftRemoteTreeView->setExpandsOnDoubleClick(false);
+	m_leftRemoteTreeView->setSelectionMode(QAbstractItemView::ExtendedSelection);
+	m_leftRemoteTreeView->setDragEnabled(true);
+	m_leftRemoteTreeView->setAcceptDrops(true);
+	m_leftRemoteTreeView->setDropIndicatorShown(true);
+	m_leftRemoteTreeView->setDragDropMode(QAbstractItemView::DragDrop);
+	m_leftRemoteTreeView->setDefaultDropAction(Qt::CopyAction);
+	m_leftRemoteTreeView->setContextMenuPolicy(Qt::CustomContextMenu);
+	m_leftRemoteTreeView->viewport()->installEventFilter(this);
+
+	connect(m_leftRemoteTreeView, &QTreeView::doubleClicked, this, [this](const QModelIndex& proxyIdx) {
+		const auto entry = m_leftRemoteModel->entryForIndex(m_leftRemoteProxy->mapToSource(proxyIdx));
+		if (entry.isNavigableFolder())
+		{
+			navigateLeftRemote(entry.path);
+		}
+		else if (entry.path.isEmpty() == false)
+		{
+			m_leftRemoteClient->requestOpenEntry(entry.path, false);
+		}
+	});
+	connect(m_leftRemoteTreeView, &QWidget::customContextMenuRequested, this, &FileManagerWindow::showLeftRemoteContextMenu);
+
+	leftRemoteSplitter->addWidget(m_leftRemoteSidebar);
+	leftRemoteSplitter->addWidget(m_leftRemoteTreeView);
+	leftRemoteSplitter->setStretchFactor(0, 0);
+	leftRemoteSplitter->setStretchFactor(1, 1);
+	leftRemoteSplitter->setSizes({168, 520});
+	leftRemotePageLayout->addWidget(leftRemoteSplitter, 1);
+	m_leftStack->addWidget(leftRemotePage);
+
+	localLayout->addWidget(m_leftStack, 1);
 
 	// --- RIGHT PANE (REMOTE) ---
 	m_remotePane = new QWidget(m_mainSplitter);
@@ -714,6 +1143,7 @@ void FileManagerWindow::setupUi()
 	m_remoteTreeView->setDragDropMode(QAbstractItemView::DragDrop);
 	m_remoteTreeView->setDefaultDropAction(Qt::CopyAction);
 	m_remoteTreeView->setContextMenuPolicy(Qt::CustomContextMenu);
+	m_remoteTreeView->viewport()->installEventFilter(this);
 
 	connect(m_remoteTreeView, &QTreeView::doubleClicked, this, [this](const QModelIndex& proxyIdx) {
 		const auto entry = m_remoteModel->entryForIndex(m_remoteProxy->mapToSource(proxyIdx));
@@ -756,6 +1186,7 @@ void FileManagerWindow::setupUi()
 		m_downloadInProgress = false;
 		m_downloadJobIndex = 0;
 		m_downloadJobTotal = 0;
+		clearRelayState();
 		if (auto* t = m_plugin->fileTransferController(); t && t->isRunning())
 		{
 			t->stop();
@@ -806,6 +1237,248 @@ void FileManagerWindow::connectToComputer(int index)
 
 	m_remoteClient->setComputerControlInterface(m_activeInterface);
 	m_remoteClient->requestStandardPaths();
+}
+
+
+
+bool FileManagerWindow::isLeftRemoteMode() const
+{
+	return m_leftStack && m_leftStack->currentIndex() == 1 && m_leftRemoteInterface.isNull() == false;
+}
+
+
+
+void FileManagerWindow::setLeftSourceIndex(int comboIndex)
+{
+	if (m_leftSourceCombo == nullptr || m_leftStack == nullptr)
+	{
+		return;
+	}
+
+	const int interfaceIndex = m_leftSourceCombo->itemData(comboIndex).toInt();
+	const bool remoteMode = (interfaceIndex >= 0 && interfaceIndex < m_interfaces.size());
+
+	m_leftStack->setCurrentIndex(remoteMode ? 1 : 0);
+	m_localUpBtn->setVisible(remoteMode == false);
+	m_leftRemoteBackBtn->setVisible(remoteMode);
+	m_leftRemoteForwardBtn->setVisible(remoteMode);
+	m_leftRemoteUpBtn->setVisible(remoteMode);
+	m_leftRemoteFilterEdit->setVisible(remoteMode);
+
+	if (remoteMode)
+	{
+		connectLeftRemoteComputer(interfaceIndex);
+	}
+	else
+	{
+		m_leftRemoteInterface.reset();
+	}
+
+	updateTransferButtonLabels();
+}
+
+
+
+void FileManagerWindow::connectLeftRemoteComputer(int interfaceIndex)
+{
+	if (interfaceIndex < 0 || interfaceIndex >= m_interfaces.size())
+	{
+		return;
+	}
+
+	hideErrorBanner();
+	m_leftBackHistory.clear();
+	m_leftForwardHistory.clear();
+	m_leftRemoteBackBtn->setEnabled(false);
+	m_leftRemoteForwardBtn->setEnabled(false);
+	m_initialLeftRemoteNavDone = false;
+
+	m_leftRemoteInterface = m_interfaces.at(interfaceIndex);
+	m_leftRemoteClient->setComputerControlInterface(m_leftRemoteInterface);
+	m_leftRemoteClient->requestStandardPaths();
+}
+
+
+
+void FileManagerWindow::updateTransferButtonLabels()
+{
+	if (isLeftRemoteMode())
+	{
+		m_uploadBtn->setText(fmText("Копировать →", tr("Copy →")));
+		m_uploadBtn->setToolTip(fmText("Скопировать выбранные файлы или папки с левого ПК на правый ПК (через временную папку на Mac)",
+									   tr("Copy selected files or folders from the left PC to the right PC (relayed via a temporary folder on this Mac)")));
+		m_downloadBtn->setText(fmText("← Копировать", tr("← Copy")));
+		m_downloadBtn->setToolTip(fmText("Скопировать выбранные файлы или папки с правого ПК на левый ПК (через временную папку на Mac)",
+										 tr("Copy selected files or folders from the right PC to the left PC (relayed via a temporary folder on this Mac)")));
+	}
+	else
+	{
+		m_uploadBtn->setText(fmText("Загрузить →", tr("Upload →")));
+		m_uploadBtn->setToolTip(fmText("Загрузить выбранные локальные файлы или папки в текущую удалённую папку",
+									   tr("Upload selected local files or folders to the current remote folder")));
+		m_downloadBtn->setText(fmText("← Скачать", tr("← Download")));
+		m_downloadBtn->setToolTip(fmText("Скачать выбранные удалённые файлы или папки в текущую папку на Mac",
+										 tr("Download selected remote files to the current local folder")));
+	}
+}
+
+
+
+void FileManagerWindow::navigateLeftRemote(const QString& path, bool recordHistory)
+{
+	if (path.isEmpty())
+	{
+		return;
+	}
+
+	const QString current = m_leftRemoteModel->rootPath();
+	if (recordHistory && current.isEmpty() == false && current != path)
+	{
+		m_leftBackHistory.push(current);
+		m_leftForwardHistory.clear();
+		m_leftRemoteBackBtn->setEnabled(true);
+		m_leftRemoteForwardBtn->setEnabled(false);
+	}
+
+	hideErrorBanner();
+	m_leftRemoteFilterEdit->clear();
+	m_leftRemoteModel->setRootPath(path);
+}
+
+
+
+void FileManagerWindow::navigateLeftRemoteBack()
+{
+	if (m_leftBackHistory.isEmpty())
+	{
+		return;
+	}
+	const QString current = m_leftRemoteModel->rootPath();
+	if (current.isEmpty() == false)
+	{
+		m_leftForwardHistory.push(current);
+	}
+	const QString prev = m_leftBackHistory.pop();
+	m_leftRemoteBackBtn->setEnabled(m_leftBackHistory.isEmpty() == false);
+	m_leftRemoteForwardBtn->setEnabled(m_leftForwardHistory.isEmpty() == false);
+	navigateLeftRemote(prev, false);
+}
+
+
+
+void FileManagerWindow::navigateLeftRemoteForward()
+{
+	if (m_leftForwardHistory.isEmpty())
+	{
+		return;
+	}
+	const QString current = m_leftRemoteModel->rootPath();
+	if (current.isEmpty() == false)
+	{
+		m_leftBackHistory.push(current);
+	}
+	const QString next = m_leftForwardHistory.pop();
+	m_leftRemoteBackBtn->setEnabled(m_leftBackHistory.isEmpty() == false);
+	m_leftRemoteForwardBtn->setEnabled(m_leftForwardHistory.isEmpty() == false);
+	navigateLeftRemote(next, false);
+}
+
+
+
+void FileManagerWindow::navigateLeftRemoteUp()
+{
+	const QString parent = RemoteFileSystemClient::parentPath(m_leftRemoteModel->rootPath(), m_leftRemoteStdPaths);
+	if (parent.isEmpty() == false)
+	{
+		navigateLeftRemote(parent);
+	}
+}
+
+
+
+void FileManagerWindow::updateLeftRemoteBreadcrumbs(const QString& path)
+{
+	while (m_leftRemoteBreadcrumbLayout->count() > 0)
+	{
+		auto* item = m_leftRemoteBreadcrumbLayout->takeAt(0);
+		if (auto* w = item->widget())
+		{
+			w->deleteLater();
+		}
+		delete item;
+	}
+
+	const auto segments = RemoteFileSystemClient::breadcrumbSegments(path, m_leftRemoteStdPaths);
+	for (int i = 0; i < segments.size(); ++i)
+	{
+		if (i > 0)
+		{
+			m_leftRemoteBreadcrumbLayout->addWidget(new QLabel(QStringLiteral("▸"), m_leftRemoteBreadcrumbBar));
+		}
+		const auto& seg = segments.at(i);
+		auto* btn = new QToolButton(m_leftRemoteBreadcrumbBar);
+		btn->setText(seg.first);
+		btn->setAutoRaise(true);
+		if (i == segments.size() - 1)
+		{
+			QFont f = btn->font();
+			f.setBold(true);
+			btn->setFont(f);
+		}
+		const QString fullPath = seg.second;
+		connect(btn, &QToolButton::clicked, this, [this, fullPath]() {
+			navigateLeftRemote(fullPath);
+		});
+		m_leftRemoteBreadcrumbLayout->addWidget(btn);
+	}
+
+	m_leftRemoteBreadcrumbLayout->addStretch(1);
+}
+
+
+
+void FileManagerWindow::updateLeftRemoteSidebar()
+{
+	m_leftRemoteSidebar->clear();
+	QFileIconProvider icons;
+	const auto folderIcon = icons.icon(QFileIconProvider::Folder);
+	const auto homeIcon = style()->standardIcon(QStyle::SP_DirHomeIcon);
+	const auto appIcon = style()->standardIcon(QStyle::SP_DesktopIcon);
+	const auto driveIcon = style()->standardIcon(QStyle::SP_DriveHDIcon);
+
+	auto addPlace = [this](const QString& title, const QString& path, const QIcon& icon) {
+		if (path.isEmpty())
+		{
+			return;
+		}
+		auto* item = new QListWidgetItem(icon, title, m_leftRemoteSidebar);
+		item->setData(Qt::UserRole, path);
+	};
+
+	addPlace(fmText("Домой", tr("Home")), m_leftRemoteStdPaths.home, homeIcon);
+	addPlace(fmText("Рабочий стол", tr("Desktop")), m_leftRemoteStdPaths.desktop, folderIcon);
+	addPlace(fmText("Документы", tr("Documents")), m_leftRemoteStdPaths.documents, folderIcon);
+	addPlace(fmText("Загрузки", tr("Downloads")), m_leftRemoteStdPaths.downloads, folderIcon);
+	addPlace(m_leftRemoteStdPaths.isWindows ? QStringLiteral("Program Files") : fmText("Программы", tr("Applications")),
+			 m_leftRemoteStdPaths.applications, appIcon);
+	if (m_leftRemoteStdPaths.applicationsX86.isEmpty() == false)
+	{
+		addPlace(QStringLiteral("Program Files (x86)"), m_leftRemoteStdPaths.applicationsX86, appIcon);
+	}
+
+	if (m_leftRemoteStdPaths.isWindows)
+	{
+		addPlace(fmText("Этот компьютер", tr("This PC")), RemoteFileSystem::virtualDrivesPath(), driveIcon);
+		for (const auto& drive : m_leftRemoteStdPaths.drives)
+		{
+			const QString label = drive.endsWith(QLatin1Char('/')) ? drive.left(drive.size() - 1) : drive;
+			addPlace(label, drive, driveIcon);
+		}
+	}
+	else
+	{
+		addPlace(fmText("Корень (/)", tr("Root (/)")), m_leftRemoteStdPaths.root, driveIcon);
+	}
 }
 
 
@@ -1071,6 +1744,7 @@ void FileManagerWindow::uploadLocalPaths(const QStringList& localPaths, const QS
 	}
 
 	m_lastUploadRemoteDir = targetRemoteDir;
+	ctrl->clearDropTarget();
 	ctrl->setInterfaces(targets);
 	ctrl->setFiles(localPaths);
 	ctrl->setDestinationDirectory(effectiveDest);
@@ -1082,36 +1756,285 @@ void FileManagerWindow::uploadLocalPaths(const QStringList& localPaths, const QS
 
 
 
-namespace {
-bool findRemoteEntryRecursive(const RemoteFileSystemModel* model,
-							  const QString& targetPath,
-							  RemoteFileSystem::Entry& outEntry,
-							  const QModelIndex& parent = {})
+void FileManagerWindow::clearRelayState()
 {
-	const int rows = model->rowCount(parent);
-	for (int row = 0; row < rows; ++row)
+	m_relay.active = false;
+	m_relay.downloadingPhase = false;
+	m_relay.uploadingPhase = false;
+	m_relay.sourceInterface.reset();
+	m_relay.targetInterfaces.clear();
+	m_relay.targetRemoteDir.clear();
+	m_relay.sourceLabel.clear();
+	m_relay.targetLabel.clear();
+	m_relay.topLevelItems.clear();
+	m_relay.refreshLeft = false;
+	m_relay.refreshRight = false;
+	m_relay.tempDir.reset();
+}
+
+
+
+void FileManagerWindow::startRelayTransfer(const QStringList& sourcePaths,
+										   bool sourceIsLeft,
+										   const QString& targetRemoteDir,
+										   bool targetIsLeft)
+{
+	const auto sourceInterface = sourceIsLeft ? m_leftRemoteInterface : m_activeInterface;
+	const auto* sourceModel = sourceIsLeft ? m_leftRemoteModel : m_remoteModel;
+	const auto& sourceStdPaths = sourceIsLeft ? m_leftRemoteStdPaths : m_remoteStdPaths;
+	const auto& targetStdPaths = targetIsLeft ? m_leftRemoteStdPaths : m_remoteStdPaths;
+
+	ComputerControlInterfaceList targets;
+	if (targetIsLeft)
 	{
-		const QModelIndex idx = model->index(row, 0, parent);
-		const auto entry = model->entryForIndex(idx);
-		if (entry.path == targetPath)
+		if (m_leftRemoteInterface)
 		{
-			outEntry = entry;
-			return true;
-		}
-		if (entry.isDir && model->hasChildren(idx) && findRemoteEntryRecursive(model, targetPath, outEntry, idx))
-		{
-			return true;
+			targets.append(m_leftRemoteInterface);
 		}
 	}
-	return false;
+	else if (m_applyToAllCheck && m_applyToAllCheck->isChecked())
+	{
+		for (const auto& cci : std::as_const(m_interfaces))
+		{
+			if (cci && cci != sourceInterface)
+			{
+				targets.append(cci);
+			}
+		}
+		if (targets.isEmpty() && m_activeInterface)
+		{
+			targets.append(m_activeInterface);
+		}
+	}
+	else if (m_activeInterface)
+	{
+		targets.append(m_activeInterface);
+	}
+
+	startRelayToInterfaces(sourcePaths,
+						   sourceInterface,
+						   sourceModel,
+						   sourceStdPaths,
+						   targets,
+						   targetStdPaths,
+						   targetRemoteDir,
+						   targetIsLeft,
+						   targetIsLeft == false);
 }
-}
 
 
 
-void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, const QString& targetLocalDir)
+void FileManagerWindow::startRelayToInterfaces(const QStringList& sourcePaths,
+											   const ComputerControlInterface::Pointer& sourceInterface,
+											   const RemoteFileSystemModel* sourceModel,
+											   const RemoteFileSystem::StandardPaths& sourceStdPaths,
+											   const ComputerControlInterfaceList& targetInterfaces,
+											   const RemoteFileSystem::StandardPaths& targetStdPaths,
+											   const QString& targetRemoteDir,
+											   bool refreshLeft,
+											   bool refreshRight)
 {
-	if (remotePaths.isEmpty() || targetLocalDir.isEmpty() || m_activeInterface.isNull())
+	if (sourcePaths.isEmpty() || sourceInterface.isNull() || targetInterfaces.isEmpty() || targetRemoteDir.isEmpty())
+	{
+		return;
+	}
+	if (m_transferActive)
+	{
+		showErrorBanner(fmText("Уже выполняется другая передача файлов.", tr("Another file transfer is already in progress.")));
+		return;
+	}
+	if (targetRemoteDir == RemoteFileSystem::virtualDrivesPath())
+	{
+		showErrorBanner(fmText("Выберите конкретный диск или папку назначения, а не «Этот компьютер».",
+							   tr("Select a specific drive or destination folder instead of 'This PC'.")));
+		return;
+	}
+
+	auto* collectCtrl = m_plugin->fileCollectController();
+	auto* transferCtrl = m_plugin->fileTransferController();
+	if (collectCtrl == nullptr || transferCtrl == nullptr)
+	{
+		return;
+	}
+
+	auto tempDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/veyon-relay-XXXXXX"));
+	if (tempDir->isValid() == false)
+	{
+		showErrorBanner(fmText("Не удалось создать временную папку на Mac для пересылки файлов.",
+							   tr("Failed to create a temporary folder on this Mac for relaying files.")));
+		return;
+	}
+
+	QList<DownloadJob> jobs;
+	QHash<QString, QStringList> filesByParent;
+	QStringList parentOrder;
+	QStringList topLevelItems;
+
+	for (const auto& path : sourcePaths)
+	{
+		if (path.isEmpty() || path == RemoteFileSystem::virtualDrivesPath())
+		{
+			continue;
+		}
+
+		RemoteFileSystem::Entry entry;
+		const bool found = sourceModel ? findRemoteEntryRecursive(sourceModel, path, entry) : false;
+		const bool isDir = found ? entry.isNavigableFolder() : false;
+		const QString name = (found && entry.name.isEmpty() == false)
+								 ? entry.name
+								 : RemoteFileSystemClient::fileName(path);
+		if (name.isEmpty())
+		{
+			continue;
+		}
+
+		const QString localTop = tempDir->filePath(name);
+		if (topLevelItems.contains(localTop) == false)
+		{
+			topLevelItems.append(localTop);
+		}
+
+		if (isDir)
+		{
+			DownloadJob job;
+			job.sourceDir = path;
+			job.pattern.clear();
+			job.targetLocalDir = localTop;
+			job.subfolderMode = FileCollectController::SubfolderHandling::Recursive;
+			job.label = name;
+			jobs.append(job);
+		}
+		else
+		{
+			const QString parentDir = RemoteFileSystemClient::parentPath(path, sourceStdPaths);
+			if (filesByParent.contains(parentDir) == false)
+			{
+				parentOrder.append(parentDir);
+			}
+			filesByParent[parentDir].append(name);
+		}
+	}
+
+	for (const auto& parentDir : std::as_const(parentOrder))
+	{
+		const auto& fileNames = filesByParent.value(parentDir);
+		if (fileNames.isEmpty())
+		{
+			continue;
+		}
+		DownloadJob job;
+		job.sourceDir = parentDir;
+		job.pattern = fileNames.join(QLatin1Char(';'));
+		job.targetLocalDir = tempDir->path();
+		job.subfolderMode = FileCollectController::SubfolderHandling::NonRecursive;
+		job.label = (fileNames.size() == 1) ? fileNames.constFirst() : tr("%1 files").arg(fileNames.size());
+		jobs.append(job);
+	}
+
+	if (jobs.isEmpty())
+	{
+		return;
+	}
+
+	clearRelayState();
+	m_relay.active = true;
+	m_relay.downloadingPhase = true;
+	m_relay.uploadingPhase = false;
+	m_relay.sourceInterface = sourceInterface;
+	m_relay.targetInterfaces = targetInterfaces;
+	m_relay.sourceStdPaths = sourceStdPaths;
+	m_relay.targetStdPaths = targetStdPaths;
+	m_relay.targetRemoteDir = targetRemoteDir;
+	m_relay.sourceLabel = sourceInterface->computer().displayName();
+	m_relay.targetLabel = (targetInterfaces.size() == 1)
+							  ? targetInterfaces.constFirst()->computer().displayName()
+							  : (fmIsRu() ? QStringLiteral("%1 ПК").arg(targetInterfaces.size())
+										  : QStringLiteral("%1 PCs").arg(targetInterfaces.size()));
+	m_relay.topLevelItems = topLevelItems;
+	m_relay.refreshLeft = refreshLeft;
+	m_relay.refreshRight = refreshRight;
+	m_relay.tempDir = std::move(tempDir);
+
+	m_downloadQueue = std::move(jobs);
+	m_downloadJobIndex = 0;
+	m_downloadJobTotal = m_downloadQueue.size();
+	m_downloadInProgress = true;
+
+	setTransferBusy(true, fmIsRu()
+							  ? QStringLiteral("Шаг 1/2 — получение с %1…").arg(m_relay.sourceLabel)
+							  : tr("Step 1/2 — fetching from %1...").arg(m_relay.sourceLabel));
+	startNextDownloadJob();
+}
+
+
+
+void FileManagerWindow::beginRelayUploadPhase()
+{
+	if (m_relay.active == false || !m_relay.tempDir)
+	{
+		clearRelayState();
+		setTransferBusy(false);
+		return;
+	}
+
+	QStringList existingItems;
+	for (const auto& itemPath : std::as_const(m_relay.topLevelItems))
+	{
+		if (QFileInfo::exists(itemPath))
+		{
+			existingItems.append(itemPath);
+		}
+	}
+
+	auto* ctrl = m_plugin->fileTransferController();
+	if (ctrl == nullptr || existingItems.isEmpty())
+	{
+		clearRelayState();
+		setTransferBusy(false);
+		showErrorBanner(fmText("Не удалось получить выбранные файлы с исходного ПК.",
+							   tr("Failed to fetch the selected files from the source PC.")));
+		return;
+	}
+
+	QString effectiveDest = m_relay.targetRemoteDir;
+	if (m_relay.targetInterfaces.size() > 1)
+	{
+		effectiveDest = RemoteFileSystemClient::normalizePathRelativeToHome(m_relay.targetRemoteDir, m_relay.targetStdPaths);
+	}
+
+	ctrl->clearDropTarget();
+	ctrl->setInterfaces(m_relay.targetInterfaces);
+	ctrl->setFiles(existingItems);
+	if (ctrl->files().isEmpty())
+	{
+		clearRelayState();
+		setTransferBusy(false);
+		showErrorBanner(fmText("Выбранная папка пуста или не содержит файлов для отправки.",
+							   tr("The selected folder is empty or contains no files to send.")));
+		return;
+	}
+	ctrl->setDestinationDirectory(effectiveDest);
+	ctrl->setFlags(FileTransferController::Flags(FileTransferController::Transfer) | FileTransferController::OverwriteExistingFiles);
+
+	m_relay.downloadingPhase = false;
+	m_relay.uploadingPhase = true;
+	m_lastUploadRemoteDir = m_relay.targetRemoteDir;
+	m_transferProgress->setValue(50);
+	m_transferLabel->setText(fmIsRu()
+								 ? QStringLiteral("Шаг 2/2 — отправка на %1…").arg(m_relay.targetLabel)
+								 : tr("Step 2/2 — sending to %1...").arg(m_relay.targetLabel));
+	ctrl->start();
+}
+
+
+
+void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, const QString& targetLocalDir, bool sourceIsLeft)
+{
+	const auto sourceInterface = sourceIsLeft ? m_leftRemoteInterface : m_activeInterface;
+	const auto* sourceModel = sourceIsLeft ? m_leftRemoteModel : m_remoteModel;
+	const auto& sourceStdPaths = sourceIsLeft ? m_leftRemoteStdPaths : m_remoteStdPaths;
+
+	if (remotePaths.isEmpty() || targetLocalDir.isEmpty() || sourceInterface.isNull())
 	{
 		return;
 	}
@@ -1141,7 +2064,7 @@ void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, cons
 		}
 
 		RemoteFileSystem::Entry entry;
-		const bool found = findRemoteEntryRecursive(m_remoteModel, path, entry);
+		const bool found = findRemoteEntryRecursive(sourceModel, path, entry);
 		const bool isDir = found ? entry.isNavigableFolder() : false;
 		const QString name = (found && entry.name.isEmpty() == false)
 								 ? entry.name
@@ -1155,11 +2078,12 @@ void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, cons
 			job.targetLocalDir = QDir(targetLocalDir).filePath(name);
 			job.subfolderMode = FileCollectController::SubfolderHandling::Recursive;
 			job.label = name;
+			job.sourceIsLeft = sourceIsLeft;
 			jobs.append(job);
 		}
 		else
 		{
-			const QString parentDir = RemoteFileSystemClient::parentPath(path, m_remoteStdPaths);
+			const QString parentDir = RemoteFileSystemClient::parentPath(path, sourceStdPaths);
 			if (filesByParent.contains(parentDir) == false)
 			{
 				parentOrder.append(parentDir);
@@ -1181,6 +2105,7 @@ void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, cons
 		job.targetLocalDir = targetLocalDir;
 		job.subfolderMode = FileCollectController::SubfolderHandling::NonRecursive;
 		job.label = (fileNames.size() == 1) ? fileNames.constFirst() : tr("%1 files").arg(fileNames.size());
+		job.sourceIsLeft = sourceIsLeft;
 		jobs.append(job);
 	}
 
@@ -1202,12 +2127,13 @@ void FileManagerWindow::downloadRemotePaths(const QStringList& remotePaths, cons
 
 void FileManagerWindow::startNextDownloadJob()
 {
-	if (m_downloadInProgress == false || m_downloadQueue.isEmpty() || m_activeInterface.isNull())
+	if (m_downloadInProgress == false || m_downloadQueue.isEmpty() || (m_relay.active == false && m_activeInterface.isNull()))
 	{
 		m_downloadInProgress = false;
 		m_downloadQueue.clear();
 		m_downloadJobIndex = 0;
 		m_downloadJobTotal = 0;
+		clearRelayState();
 		setTransferBusy(false);
 		return;
 	}
@@ -1217,6 +2143,7 @@ void FileManagerWindow::startNextDownloadJob()
 	{
 		m_downloadInProgress = false;
 		m_downloadQueue.clear();
+		clearRelayState();
 		setTransferBusy(false);
 		return;
 	}
@@ -1229,9 +2156,25 @@ void FileManagerWindow::startNextDownloadJob()
 		QDir().mkpath(job.targetLocalDir);
 	}
 
-	const bool downloadFromAll = (m_downloadFromAllCheck && m_downloadFromAllCheck->isChecked() && m_interfaces.size() > 1);
+	const bool isRelay = m_relay.active;
+	const bool isLeftSingle = (!isRelay && job.sourceIsLeft);
+	const bool downloadFromAll = (!isRelay && !isLeftSingle && m_downloadFromAllCheck && m_downloadFromAllCheck->isChecked() && m_interfaces.size() > 1);
 	ComputerControlInterfaceList targets;
-	if (downloadFromAll)
+	if (isRelay)
+	{
+		if (m_relay.sourceInterface)
+		{
+			targets.append(m_relay.sourceInterface);
+		}
+	}
+	else if (isLeftSingle)
+	{
+		if (m_leftRemoteInterface)
+		{
+			targets.append(m_leftRemoteInterface);
+		}
+	}
+	else if (downloadFromAll)
 	{
 		// When we know exactly which PCs contain this merged folder, only download from those PCs
 		// so laptops without that folder don't produce empty directories or errors.
@@ -1267,6 +2210,7 @@ void FileManagerWindow::startNextDownloadJob()
 							   tr("The remote computer is not connected or no user is logged in.")));
 		m_downloadQueue.clear();
 		m_downloadInProgress = false;
+		clearRelayState();
 		setTransferBusy(false);
 		return;
 	}
@@ -1274,17 +2218,18 @@ void FileManagerWindow::startNextDownloadJob()
 	// For multi-PC downloads, use a Home-relative path so every student PC resolves its own profile.
 	// On Windows agents, send native backslashes so even older 4.11.6/4.11.7 FileCollectWorker
 	// instances match their toNativeSeparators() file list instead of dropping all files.
+	const auto& sourceStdPaths = isRelay ? m_relay.sourceStdPaths : (isLeftSingle ? m_leftRemoteStdPaths : m_remoteStdPaths);
 	QString effectiveSourceDir = downloadFromAll
-									 ? RemoteFileSystemClient::normalizePathRelativeToHome(job.sourceDir, m_remoteStdPaths)
+									 ? RemoteFileSystemClient::normalizePathRelativeToHome(job.sourceDir, sourceStdPaths)
 									 : job.sourceDir;
-	if (m_remoteStdPaths.isWindows)
+	if (sourceStdPaths.isWindows)
 	{
 		effectiveSourceDir.replace(QLatin1Char('/'), QLatin1Char('\\'));
 	}
 
 	ctrl->setCollectionName({});
 	ctrl->setCollectionDirectory(FileCollectController::CollectionDirectory::DestinationDirectory);
-	if (downloadFromAll && m_groupByComputerCheck && m_groupByComputerCheck->isChecked())
+	if (isRelay == false && downloadFromAll && m_groupByComputerCheck && m_groupByComputerCheck->isChecked())
 	{
 		// Group by computer name (DeviceName) so identical classroom logins like "KiberONE" never collide.
 		ctrl->setGroupingAttributes({
@@ -1303,21 +2248,30 @@ void FileManagerWindow::startNextDownloadJob()
 	ctrl->setFilePattern(job.pattern);
 	ctrl->setSubfolderHandling(job.subfolderMode);
 
-	const QString suffix = downloadFromAll
-							   ? (fmIsRu() ? QStringLiteral(" (%1 ПК)").arg(targets.size())
-										   : QStringLiteral(" (%1 PCs)").arg(targets.size()))
-							   : QString{};
-	if (m_downloadJobTotal > 1)
+	if (isRelay)
 	{
 		m_transferLabel->setText(fmIsRu()
-			? QStringLiteral("Скачивание (%1/%2): %3%4…").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label, suffix)
-			: tr("Downloading (%1/%2): %3%4...").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label, suffix));
+			? QStringLiteral("Шаг 1/2 (%1/%2) — %3 с %4…").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label, m_relay.sourceLabel)
+			: tr("Step 1/2 (%1/%2) — %3 from %4...").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label, m_relay.sourceLabel));
 	}
 	else
 	{
-		m_transferLabel->setText(fmIsRu()
-			? QStringLiteral("Скачивание: %1%2…").arg(job.label, suffix)
-			: tr("Downloading %1%2...").arg(job.label, suffix));
+		const QString suffix = downloadFromAll
+								   ? (fmIsRu() ? QStringLiteral(" (%1 ПК)").arg(targets.size())
+											   : QStringLiteral(" (%1 PCs)").arg(targets.size()))
+								   : QString{};
+		if (m_downloadJobTotal > 1)
+		{
+			m_transferLabel->setText(fmIsRu()
+				? QStringLiteral("Скачивание (%1/%2): %3%4…").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label, suffix)
+				: tr("Downloading (%1/%2): %3%4...").arg(m_downloadJobIndex).arg(m_downloadJobTotal).arg(job.label, suffix));
+		}
+		else
+		{
+			m_transferLabel->setText(fmIsRu()
+				? QStringLiteral("Скачивание: %1%2…").arg(job.label, suffix)
+				: tr("Downloading %1%2...").arg(job.label, suffix));
+		}
 	}
 
 	ctrl->start();
@@ -1327,6 +2281,24 @@ void FileManagerWindow::startNextDownloadJob()
 
 void FileManagerWindow::uploadSelectedLocal()
 {
+	if (isLeftRemoteMode())
+	{
+		QStringList paths;
+		for (const auto& proxyIdx : m_leftRemoteTreeView->selectionModel()->selectedRows())
+		{
+			const auto e = m_leftRemoteModel->entryForIndex(m_leftRemoteProxy->mapToSource(proxyIdx));
+			if (e.path.isEmpty() == false)
+			{
+				paths.append(e.path);
+			}
+		}
+		if (paths.isEmpty() == false)
+		{
+			startRelayTransfer(paths, /*sourceIsLeft=*/true, m_remoteModel->rootPath(), /*targetIsLeft=*/false);
+		}
+		return;
+	}
+
 	QStringList paths;
 	for (const auto& idx : m_localTreeView->selectionModel()->selectedRows())
 	{
@@ -1353,7 +2325,14 @@ void FileManagerWindow::downloadSelectedRemote()
 	}
 	if (paths.isEmpty() == false)
 	{
-		downloadRemotePaths(paths, m_localCurrentPath);
+		if (isLeftRemoteMode())
+		{
+			startRelayTransfer(paths, /*sourceIsLeft=*/false, m_leftRemoteModel->rootPath(), /*targetIsLeft=*/true);
+		}
+		else
+		{
+			downloadRemotePaths(paths, m_localCurrentPath);
+		}
 	}
 }
 
@@ -1481,15 +2460,101 @@ void FileManagerWindow::copySelectedRemotePath()
 
 
 
+void FileManagerWindow::createLeftRemoteFolder()
+{
+	const QString currentDir = m_leftRemoteModel->rootPath();
+	if (currentDir.isEmpty())
+	{
+		return;
+	}
+
+	bool ok = false;
+	const QString name = QInputDialog::getText(
+							 this,
+							 fmText("Новая папка", tr("New folder")),
+							 fmIsRu() ? QStringLiteral("Имя новой папки в «%1»:").arg(currentDir)
+									  : tr("Enter a name for the new folder in \"%1\":").arg(currentDir),
+							 QLineEdit::Normal, QString(), &ok)
+							 .trimmed();
+	if (ok && name.isEmpty() == false)
+	{
+		m_leftRemoteClient->requestCreateDirectory(currentDir, name);
+	}
+}
+
+
+
 void FileManagerWindow::showRemoteContextMenu(const QPoint& pos)
 {
 	const auto rows = m_remoteTreeView->selectionModel()->selectedRows();
 	const bool hasSelection = rows.isEmpty() == false;
 
+	QStringList selectedPaths;
+	for (const auto& proxyIdx : rows)
+	{
+		const auto entry = m_remoteModel->entryForIndex(m_remoteProxy->mapToSource(proxyIdx));
+		if (entry.path.isEmpty() == false)
+		{
+			selectedPaths.append(entry.path);
+		}
+	}
+
 	QMenu menu(this);
 	if (hasSelection)
 	{
-		menu.addAction(fmText("Скачать на мой Mac", tr("Download to local folder")), this, &FileManagerWindow::downloadSelectedRemote);
+		if (isLeftRemoteMode())
+		{
+			menu.addAction(fmText("← Копировать на левый ПК", tr("← Copy to left PC")), this, &FileManagerWindow::downloadSelectedRemote);
+		}
+		else
+		{
+			menu.addAction(fmText("Скачать на мой Mac", tr("Download to local folder")), this, &FileManagerWindow::downloadSelectedRemote);
+		}
+
+		if (m_interfaces.size() > 1 && selectedPaths.isEmpty() == false)
+		{
+			auto* sendMenu = menu.addMenu(fmText("Отправить на другой ПК", tr("Send to another PC")));
+			ComputerControlInterfaceList otherPcs;
+			for (const auto& cci : std::as_const(m_interfaces))
+			{
+				if (cci && cci != m_activeInterface && cci->state() == ComputerControlInterface::State::Connected)
+				{
+					otherPcs.append(cci);
+					sendMenu->addAction(cci->computer().displayName(), this, [this, selectedPaths, cci]() {
+						const QString relDir = RemoteFileSystemClient::normalizePathRelativeToHome(m_remoteModel->rootPath(), m_remoteStdPaths);
+						startRelayToInterfaces(selectedPaths,
+											   m_activeInterface,
+											   m_remoteModel,
+											   m_remoteStdPaths,
+											   {cci},
+											   m_remoteStdPaths,
+											   relDir,
+											   isLeftRemoteMode() && m_leftRemoteInterface == cci,
+											   false);
+					});
+				}
+			}
+			if (otherPcs.size() > 1)
+			{
+				sendMenu->addSeparator();
+				sendMenu->addAction(
+					fmIsRu() ? QStringLiteral("Все остальные ПК (%1)").arg(otherPcs.size())
+							 : tr("All other PCs (%1)").arg(otherPcs.size()),
+					this, [this, selectedPaths, otherPcs]() {
+						const QString relDir = RemoteFileSystemClient::normalizePathRelativeToHome(m_remoteModel->rootPath(), m_remoteStdPaths);
+						startRelayToInterfaces(selectedPaths,
+											   m_activeInterface,
+											   m_remoteModel,
+											   m_remoteStdPaths,
+											   otherPcs,
+											   m_remoteStdPaths,
+											   relDir,
+											   isLeftRemoteMode() && otherPcs.contains(m_leftRemoteInterface),
+											   false);
+					});
+			}
+		}
+
 		menu.addSeparator();
 		menu.addAction(fmText("Открыть на удалённом ПК", tr("Open on remote computer")), this, [this]() { openSelectedRemote(false); });
 		menu.addAction(m_remoteStdPaths.isWindows
@@ -1510,6 +2575,69 @@ void FileManagerWindow::showRemoteContextMenu(const QPoint& pos)
 	menu.addAction(fmText("Обновить", tr("Refresh")), this, [this]() { m_remoteModel->refresh(); });
 
 	menu.exec(m_remoteTreeView->viewport()->mapToGlobal(pos));
+}
+
+
+
+void FileManagerWindow::showLeftRemoteContextMenu(const QPoint& pos)
+{
+	const auto rows = m_leftRemoteTreeView->selectionModel()->selectedRows();
+	const bool hasSelection = rows.isEmpty() == false;
+
+	QStringList paths;
+	for (const auto& proxyIdx : rows)
+	{
+		const auto entry = m_leftRemoteModel->entryForIndex(m_leftRemoteProxy->mapToSource(proxyIdx));
+		if (entry.path.isEmpty() == false)
+		{
+			paths.append(entry.path);
+		}
+	}
+
+	QMenu menu(this);
+	if (hasSelection)
+	{
+		menu.addAction(fmText("Копировать на правый ПК →", tr("Copy to right PC →")), this, &FileManagerWindow::uploadSelectedLocal);
+		menu.addAction(fmText("Скачать на мой Mac (Загрузки)", tr("Download to Mac (Downloads)")), this, [this, paths]() {
+			const QString downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+			const QString targetDir = QFileInfo(downloads).isDir() ? downloads : QDir::homePath();
+			downloadRemotePaths(paths, targetDir, /*sourceIsLeft=*/true);
+		});
+		menu.addSeparator();
+		menu.addAction(fmText("Открыть на удалённом ПК", tr("Open on remote computer")), this, [this, paths]() {
+			if (paths.isEmpty() == false)
+			{
+				m_leftRemoteClient->requestOpenEntry(paths.first(), false);
+			}
+		});
+		menu.addAction(m_leftRemoteStdPaths.isWindows
+						   ? fmText("Показать в Проводнике (на ПК ученика)", tr("Show in Explorer on remote computer"))
+						   : fmText("Показать в Finder (на удалённом Mac)", tr("Show in Finder on remote computer")),
+					   this, [this, paths]() {
+						   if (paths.isEmpty() == false)
+						   {
+							   m_leftRemoteClient->requestOpenEntry(paths.first(), true);
+						   }
+					   });
+		menu.addSeparator();
+		menu.addAction(fmText("Переместить в корзину", tr("Move to Trash")), this, [this, paths]() {
+			const QString msg = paths.size() == 1
+									? (fmIsRu() ? QStringLiteral("Переместить выбранный объект в корзину на левом ПК?")
+												: tr("Move selected item to Trash on the left PC?"))
+									: (fmIsRu() ? QStringLiteral("Переместить выбранные объекты (%1) в корзину на левом ПК?").arg(paths.size())
+												: tr("Move %1 selected items to Trash on the left PC?").arg(paths.size()));
+			if (QMessageBox::question(this, fmText("Переместить в корзину", tr("Move to Trash")), msg, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+			{
+				m_leftRemoteClient->requestDeleteEntries(paths);
+			}
+		});
+		menu.addSeparator();
+	}
+
+	menu.addAction(fmText("Новая папка…", tr("New folder...")), this, &FileManagerWindow::createLeftRemoteFolder);
+	menu.addAction(fmText("Обновить", tr("Refresh")), this, [this]() { m_leftRemoteModel->refresh(); });
+
+	menu.exec(m_leftRemoteTreeView->viewport()->mapToGlobal(pos));
 }
 
 

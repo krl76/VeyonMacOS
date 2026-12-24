@@ -3,8 +3,11 @@
 
 #pragma once
 
+#include <memory>
+
 #include <QMainWindow>
 #include <QStack>
+#include <QTemporaryDir>
 
 #include "ComputerControlInterface.h"
 #include "RemoteFileSystemClient.h"
@@ -20,6 +23,7 @@ class QProgressBar;
 class QPushButton;
 class QSortFilterProxyModel;
 class QSplitter;
+class QStackedWidget;
 class QToolButton;
 class QTreeView;
 
@@ -42,11 +46,23 @@ protected:
 private:
 	void setupUi();
 	void connectToComputer(int index);
+	void connectLeftRemoteComputer(int interfaceIndex);
+	void setLeftSourceIndex(int comboIndex);
+	bool isLeftRemoteMode() const;
+	void updateTransferButtonLabels();
 
 	// Local navigation
 	void navigateLocal(const QString& path);
 	void navigateLocalUp();
 	void updateLocalSidebar();
+
+	// Left remote navigation (PC-to-PC mode)
+	void navigateLeftRemote(const QString& path, bool recordHistory = true);
+	void navigateLeftRemoteBack();
+	void navigateLeftRemoteForward();
+	void navigateLeftRemoteUp();
+	void updateLeftRemoteBreadcrumbs(const QString& path);
+	void updateLeftRemoteSidebar();
 
 	// Remote navigation
 	void navigateRemote(const QString& path, bool recordHistory = true);
@@ -64,19 +80,55 @@ private:
 		QString targetLocalDir;
 		FileCollectController::SubfolderHandling subfolderMode = FileCollectController::SubfolderHandling::NonRecursive;
 		QString label;
+		bool sourceIsLeft = false;
+	};
+
+	struct RelayState
+	{
+		bool active = false;
+		bool downloadingPhase = false;
+		bool uploadingPhase = false;
+		ComputerControlInterface::Pointer sourceInterface;
+		ComputerControlInterfaceList targetInterfaces;
+		RemoteFileSystem::StandardPaths sourceStdPaths;
+		RemoteFileSystem::StandardPaths targetStdPaths;
+		QString targetRemoteDir;
+		QString sourceLabel;
+		QString targetLabel;
+		QStringList topLevelItems;
+		bool refreshLeft = false;
+		bool refreshRight = false;
+		std::unique_ptr<QTemporaryDir> tempDir;
 	};
 
 	void uploadLocalPaths(const QStringList& localPaths, const QString& targetRemoteDir);
-	void downloadRemotePaths(const QStringList& remotePaths, const QString& targetLocalDir);
+	void downloadRemotePaths(const QStringList& remotePaths, const QString& targetLocalDir, bool sourceIsLeft = false);
+	void startRelayTransfer(const QStringList& sourcePaths,
+							bool sourceIsLeft,
+							const QString& targetRemoteDir,
+							bool targetIsLeft);
+	void startRelayToInterfaces(const QStringList& sourcePaths,
+								const ComputerControlInterface::Pointer& sourceInterface,
+								const RemoteFileSystemModel* sourceModel,
+								const RemoteFileSystem::StandardPaths& sourceStdPaths,
+								const ComputerControlInterfaceList& targetInterfaces,
+								const RemoteFileSystem::StandardPaths& targetStdPaths,
+								const QString& targetRemoteDir,
+								bool refreshLeft,
+								bool refreshRight);
+	void beginRelayUploadPhase();
+	void clearRelayState();
 	void startNextDownloadJob();
 	void uploadSelectedLocal();
 	void downloadSelectedRemote();
 	void createRemoteFolder();
+	void createLeftRemoteFolder();
 	void renameSelectedRemote();
 	void deleteSelectedRemote();
 	void openSelectedRemote(bool revealInFinder);
 	void copySelectedRemotePath();
 	void showRemoteContextMenu(const QPoint& pos);
+	void showLeftRemoteContextMenu(const QPoint& pos);
 	void showLocalContextMenu(const QPoint& pos);
 
 	void showErrorBanner(const QString& message);
@@ -95,6 +147,16 @@ private:
 	RemoteFileSystemModel* m_remoteModel = nullptr;
 	QSortFilterProxyModel* m_remoteProxy = nullptr;
 	RemoteFileSystem::StandardPaths m_remoteStdPaths;
+
+	// Left-pane remote browser for PC-to-PC drag & drop
+	ComputerControlInterface::Pointer m_leftRemoteInterface;
+	RemoteFileSystemClient* m_leftRemoteClient = nullptr;
+	RemoteFileSystemModel* m_leftRemoteModel = nullptr;
+	QSortFilterProxyModel* m_leftRemoteProxy = nullptr;
+	RemoteFileSystem::StandardPaths m_leftRemoteStdPaths;
+	QStack<QString> m_leftBackHistory;
+	QStack<QString> m_leftForwardHistory;
+	bool m_initialLeftRemoteNavDone = false;
 
 	struct BufferedPeerBatch
 	{
@@ -122,9 +184,11 @@ private:
 	int m_downloadJobIndex = 0;
 	int m_downloadJobTotal = 0;
 	QString m_lastUploadRemoteDir;
+	RelayState m_relay;
 
 	// Header / toolbar controls
 	QComboBox* m_computerCombo = nullptr;
+	QComboBox* m_leftSourceCombo = nullptr;
 	QCheckBox* m_applyToAllCheck = nullptr;
 	QCheckBox* m_downloadFromAllCheck = nullptr;
 	QCheckBox* m_groupByComputerCheck = nullptr;
@@ -139,12 +203,23 @@ private:
 	QSplitter* m_mainSplitter = nullptr;
 	QWidget* m_localPane = nullptr;
 	QWidget* m_remotePane = nullptr;
+	QStackedWidget* m_leftStack = nullptr;
 
 	// Local pane widgets
 	QToolButton* m_localUpBtn = nullptr;
 	QLineEdit* m_localPathEdit = nullptr;
 	QListWidget* m_localSidebar = nullptr;
 	QTreeView* m_localTreeView = nullptr;
+
+	// Left remote pane widgets (PC-to-PC mode)
+	QToolButton* m_leftRemoteBackBtn = nullptr;
+	QToolButton* m_leftRemoteForwardBtn = nullptr;
+	QToolButton* m_leftRemoteUpBtn = nullptr;
+	QLineEdit* m_leftRemoteFilterEdit = nullptr;
+	QWidget* m_leftRemoteBreadcrumbBar = nullptr;
+	QHBoxLayout* m_leftRemoteBreadcrumbLayout = nullptr;
+	QListWidget* m_leftRemoteSidebar = nullptr;
+	QTreeView* m_leftRemoteTreeView = nullptr;
 
 	// Remote pane widgets
 	QToolButton* m_remoteBackBtn = nullptr;
