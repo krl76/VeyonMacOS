@@ -22,6 +22,11 @@ public:
 
 	void setViewOnly(bool enabled) override;
 
+	void setExternalFrame(const QImage& frame);
+	void clearExternalFrame();
+	bool hasExternalFrame() const { return !m_externalFrame.isNull(); }
+	QImage externalFrame() const { return m_externalFrame; }
+
 Q_SIGNALS:
 	void mouseAtBorder();
 	void sizeHintChanged();
@@ -60,4 +65,5 @@ private:
 	QRect m_scaledImageSource{};
 	bool m_scaledImageOutdated{true};
 	bool m_forceOpaqueFramebuffer{false};
+	QImage m_externalFrame{};
 };

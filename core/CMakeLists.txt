@@ -9,6 +9,15 @@ file(GLOB veyoncore_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Configuration/*.h
 	)
 
+if(VEYON_BUILD_APPLE)
+	list(APPEND veyoncore_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/H264Codec_mac.mm)
+	set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/H264Codec_mac.mm PROPERTIES
+		COMPILE_OPTIONS "-fobjc-arc;-Wno-deprecated-declarations"
+		SKIP_PRECOMPILE_HEADERS ON
+		SKIP_UNITY_BUILD_INCLUSION ON
+	)
+endif()
+
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/builddata.qrc.in ${CMAKE_CURRENT_BINARY_DIR}/builddata.qrc)
 set(core_RESOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/resources/core.qrc
@@ -19,7 +28,7 @@ add_library(veyon-core SHARED ${veyoncore_SOURCES} ${core_RESOURCES} ${libvnccli
 
 if(VEYON_BUILD_WINDOWS)
 	# includes <windows.h>, whose macros must not leak into other sources
-	set_source_files_properties(src/PluginManager.cpp src/GitHubUpdater.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+	set_source_files_properties(src/PluginManager.cpp src/GitHubUpdater.cpp src/H264Codec_win.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
 endif()
 
 target_compile_definitions(veyon-core PRIVATE XK_KOREAN)
@@ -56,6 +65,15 @@ endif()
 
 target_link_libraries(veyon-core PUBLIC OpenSSL::SSL)
 
+if(VEYON_BUILD_APPLE)
+	target_link_libraries(veyon-core PRIVATE
+		"-framework VideoToolbox"
+		"-framework CoreMedia"
+		"-framework CoreVideo"
+		"-framework Foundation"
+	)
+endif()
+
 # for veyon-core and everything using it (separate libpthread before glibc 2.34); it no longer comes
 # along with a public LibVNCClient
 set(CMAKE_THREAD_PREFER_PTHREAD TRUE)
@@ -77,8 +95,8 @@ else()
 endif()
 
 if(VEYON_BUILD_WINDOWS)
-	# add Windows Socket and Shell libraries required by libvncclient and GitHubUpdater
-	target_link_libraries(veyon-core PRIVATE -lws2_32 -lshell32)
+	# add Windows Socket, Shell, and MediaFoundation libraries required by libvncclient, GitHubUpdater, and H264Codec
+	target_link_libraries(veyon-core PRIVATE -lws2_32 -lshell32 -lmfplat -lmfuuid -lwmcodecdspuuid -lole32 -loleaut32)
 	set_target_properties(veyon-core PROPERTIES PREFIX "")
 	add_windows_resources(veyon-core
 		NAME VeyonCore

@@ -15,6 +15,8 @@
 #include <cstdint>
 
 struct _rfbScreenInfo;
+class H264Encoder;
+class H264StreamServer;
 
 struct MacOsDisplayInfo
 {
@@ -99,6 +101,9 @@ public:
 	void stop();
 	bool isRunning() const;
 
+	int h264Port() const { return m_h264Port; }
+	QByteArray h264Token() const { return m_h264Token; }
+
 	// Called from Objective-C++ SCStreamOutput callback on capture GCD queue
 	void handleCapturedFrame(const uint8_t* bgraData, int width, int height, int bytesPerRow);
 	void handleStreamStopped(const QString& reason);
@@ -126,4 +131,15 @@ private:
 
 	int m_fbWidth{0};
 	int m_fbHeight{0};
+
+	H264StreamServer* m_h264Server{nullptr};
+	H264Encoder* m_h264Encoder{nullptr};
+	QMutex m_h264EncoderMutex;
+	std::atomic<bool> m_h264HasClients{false};
+	std::atomic<bool> m_h264ForceKeyframe{true};
+	int m_h264Port{0};
+	QByteArray m_h264Token{};
+	qint64 m_h264StartMs{0};
+	int m_h264TargetFps{24};
+	qint64 m_h264LastEncodeMs{0};
 };

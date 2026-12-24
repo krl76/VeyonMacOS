@@ -6,6 +6,7 @@
 #include <QPoint>
 #include <QTimer>
 
+#include "AdaptiveChunkController.h"
 #include "ComputerControlInterface.h"
 
 class FileReadThread;
@@ -76,10 +77,11 @@ private:
 
 	bool allQueuesEmpty();
 
-	static constexpr int ProcessInterval = 25;
-	static constexpr int ChunkSize = 256 * 1024;
+	static constexpr int ProcessInterval = 10;
 
 	FileTransferPlugin* m_plugin;
+	AdaptiveChunkController m_adaptiveChunk{};
+	bool m_waitingForChunkDrain{false};
 
 	int m_currentFileIndex;
 	QUuid m_currentTransferId;

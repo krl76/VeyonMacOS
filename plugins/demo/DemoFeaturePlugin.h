@@ -37,7 +37,9 @@ public:
 		ViewportY,
 		ViewportWidth,
 		ViewportHeight,
-		VncServerPortOffset
+		VncServerPortOffset,
+		H264StreamPort,
+		H264StreamToken
 	};
 	Q_ENUM(Argument)
 
@@ -164,6 +166,8 @@ private:
 	QPointer<DemoClient> m_macPreviewClient;
 	bool m_macDemoRunning{false};
 	int m_macDemoPort{0};
+	int m_macDemoH264Port{0};
+	QByteArray m_macDemoH264Token{};
 	QPointer<VeyonMasterInterface> m_macMaster;
 #endif
 };

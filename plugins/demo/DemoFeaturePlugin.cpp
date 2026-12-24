@@ -211,9 +211,13 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 		{
 			auto targetClients = computerControlInterfaces;
 			targetClients.removeLocalHostInterfaces();
-			controlFeature(demoClientUid, Operation::Start,
-						   {{argToString(Argument::DemoServerPort), m_macDemoPort}},
-						   targetClients);
+			QVariantMap args{{argToString(Argument::DemoServerPort), m_macDemoPort}};
+			if (m_macDemoH264Port > 0 && !m_macDemoH264Token.isEmpty())
+			{
+				args.insert(argToString(Argument::H264StreamPort), m_macDemoH264Port);
+				args.insert(argToString(Argument::H264StreamToken), m_macDemoH264Token);
+			}
+			controlFeature(demoClientUid, Operation::Start, args, targetClients);
 			return true;
 		}
 
@@ -320,12 +324,18 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 
 		m_macDemoRunning = true;
 		m_macDemoPort = demoServerPort;
+		m_macDemoH264Port = m_macCaptureServer->h264Port();
+		m_macDemoH264Token = m_macCaptureServer->h264Token();
 
 		auto targetClients = computerControlInterfaces;
 		targetClients.removeLocalHostInterfaces();
-		controlFeature(demoClientUid, Operation::Start,
-					   {{argToString(Argument::DemoServerPort), demoServerPort}},
-					   targetClients);
+		QVariantMap args{{argToString(Argument::DemoServerPort), demoServerPort}};
+		if (m_macDemoH264Port > 0 && !m_macDemoH264Token.isEmpty())
+		{
+			args.insert(argToString(Argument::H264StreamPort), m_macDemoH264Port);
+			args.insert(argToString(Argument::H264StreamToken), m_macDemoH264Token);
+		}
+		controlFeature(demoClientUid, Operation::Start, args, targetClients);
 
 		return true;
 #else
@@ -603,9 +613,11 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const
 				const auto demoServerPort = message.argument(Argument::DemoServerPort).toInt();
 				const auto isFullscreenDemo = message.featureUid() == m_demoClientFullScreenFeature.uid();
 				const auto viewport = message.argument(Argument::Viewport).toRect();
+				const auto h264Port = message.argument(Argument::H264StreamPort).toInt();
+				const auto h264Token = message.argument(Argument::H264StreamToken).toByteArray();
 
-				vDebug() << "connecting with master" << demoServerHost;
-				m_demoClient = new DemoClient(demoServerHost, demoServerPort, isFullscreenDemo, viewport);
+				vDebug() << "connecting with master" << demoServerHost << "h264Port:" << h264Port;
+				m_demoClient = new DemoClient(demoServerHost, demoServerPort, isFullscreenDemo, viewport, nullptr, h264Port, h264Token);
 			}
 			return true;
 
@@ -831,6 +843,8 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 		const auto demoServerPort = arguments.value(argToString(Argument::DemoServerPort),
 													VeyonCore::config().demoServerPort() + VeyonCore::sessionId())
 										.toInt();
+		const auto h264Port = arguments.value(argToString(Argument::H264StreamPort), 0).toInt();
+		const auto h264Token = arguments.value(argToString(Argument::H264StreamToken)).toByteArray();
 
 		QRect viewport{
 			arguments.value(argToString(Argument::ViewportX)).toInt(),
@@ -863,12 +877,17 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 			}
 		}
 
-		sendFeatureMessage(FeatureMessage{featureUid, FeatureCommand::StartDemoClient}
-							   .addArgument(Argument::DemoAccessToken, demoAccessToken)
-							   .addArgument(Argument::DemoServerHost, demoServerHost)
-							   .addArgument(Argument::DemoServerPort, demoServerPort)
-							   .addArgument(Argument::Viewport, viewport),
-						   computerControlInterfaces);
+		FeatureMessage startMsg{featureUid, FeatureCommand::StartDemoClient};
+		startMsg.addArgument(Argument::DemoAccessToken, demoAccessToken)
+				.addArgument(Argument::DemoServerHost, demoServerHost)
+				.addArgument(Argument::DemoServerPort, demoServerPort)
+				.addArgument(Argument::Viewport, viewport);
+		if (h264Port > 0 && !h264Token.isEmpty())
+		{
+			startMsg.addArgument(Argument::H264StreamPort, h264Port)
+					.addArgument(Argument::H264StreamToken, h264Token);
+		}
+		sendFeatureMessage(startMsg, computerControlInterfaces);
 
 		return true;
 	}
@@ -913,6 +932,8 @@ void DemoFeaturePlugin::stopMacDemoServer()
 {
 	m_macDemoRunning = false;
 	m_macDemoPort = 0;
+	m_macDemoH264Port = 0;
+	m_macDemoH264Token.clear();
 
 	if (m_macDemoServer)
 	{

@@ -18,6 +18,27 @@ public:
 	};
 	Q_ENUM(Quality)
 
+	enum class NetworkProfile {
+		Auto,
+		LanFast,
+		Balanced,
+		LowBandwidth
+	};
+	Q_ENUM(NetworkProfile)
+
+	struct StreamStats
+	{
+		NetworkProfile effectiveProfile{NetworkProfile::LanFast};
+		int rttMs{0};
+		int throughputKbps{0};
+		double fps{0.0};
+		int compressLevel{1};
+		int qualityLevel{9};
+		int extraUpdateIntervalMs{0};
+		bool h264Active{false};
+		int h264BitrateKbps{0};
+	};
+
 	// intervals and timeouts
 	static constexpr int DefaultThreadTerminationTimeout = 30000;
 	static constexpr int DefaultConnectTimeout = 10000;

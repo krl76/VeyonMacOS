@@ -35,7 +35,9 @@
 	OP(VeyonConfiguration, VeyonCore::config(), int, vncConnectionFramebufferUpdateTimeout, setVncConnectionFramebufferUpdateTimeout, "FramebufferUpdateTimeout", "VncConnection", VncConnectionConfiguration::DefaultFramebufferUpdateTimeout, Configuration::Property::Flag::Hidden) \
 	OP(VeyonConfiguration, VeyonCore::config(), int, vncConnectionSocketKeepaliveIdleTime, setVncConnectionSocketKeepaliveIdleTime, "SocketKeepaliveIdleTime", "VncConnection", VncConnectionConfiguration::DefaultSocketKeepaliveIdleTime, Configuration::Property::Flag::Hidden) \
 	OP(VeyonConfiguration, VeyonCore::config(), int, vncConnectionSocketKeepaliveInterval, setVncConnectionSocketKeepaliveInterval, "SocketKeepaliveInterval", "VncConnection", VncConnectionConfiguration::DefaultSocketKeepaliveInterval, Configuration::Property::Flag::Hidden) \
-	OP(VeyonConfiguration, VeyonCore::config(), int, vncConnectionSocketKeepaliveCount, setVncConnectionSocketKeepaliveCount, "SocketKeepaliveCount", "VncConnection", VncConnectionConfiguration::DefaultSocketKeepaliveCount, Configuration::Property::Flag::Hidden)
+	OP(VeyonConfiguration, VeyonCore::config(), int, vncConnectionSocketKeepaliveCount, setVncConnectionSocketKeepaliveCount, "SocketKeepaliveCount", "VncConnection", VncConnectionConfiguration::DefaultSocketKeepaliveCount, Configuration::Property::Flag::Hidden) \
+	OP(VeyonConfiguration, VeyonCore::config(), VncConnectionConfiguration::NetworkProfile, vncNetworkProfile, setVncNetworkProfile, "NetworkProfile", "VncConnection", QVariant::fromValue(VncConnectionConfiguration::NetworkProfile::Auto), Configuration::Property::Flag::Standard) \
+	OP(VeyonConfiguration, VeyonCore::config(), bool, h264StreamingEnabled, setH264StreamingEnabled, "H264StreamingEnabled", "VncConnection", true, Configuration::Property::Flag::Standard)
 
 #define FOREACH_VEYON_UI_CONFIG_PROPERTY(OP) \
 	OP(VeyonConfiguration, VeyonCore::config(), QString, uiLanguage, setUiLanguage, "Language", "UI", QString(), Configuration::Property::Flag::Standard) \

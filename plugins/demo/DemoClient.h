@@ -8,12 +8,14 @@
 #include "ComputerControlInterface.h"
 
 class VncViewWidget;
+class H264StreamClient;
 
 class DemoClient : public QObject
 {
 	Q_OBJECT
 public:
-	DemoClient(const QString& host, int port, bool fullscreen, QRect viewport, QObject* parent = nullptr);
+	DemoClient(const QString& host, int port, bool fullscreen, QRect viewport, QObject* parent = nullptr,
+			   int h264Port = 0, const QByteArray& h264Token = {});
 	~DemoClient() override;
 
 protected:
@@ -27,4 +29,5 @@ private:
 
 	ComputerControlInterface::Pointer m_computerControlInterface;
 	VncViewWidget* m_vncView{nullptr};
+	H264StreamClient* m_h264Client{nullptr};
 };

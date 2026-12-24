@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "MacOsScreenCaptureVncServer.h"
+#include "H264Codec.h"
+#include "H264StreamTransport.h"
+#include "VeyonConfiguration.h"
+
+#include <QDateTime>
+#include <QUuid>
 #include "CryptoCore.h"
 #include "VeyonCore.h"
 
@@ -683,8 +689,63 @@ bool MacOsScreenCaptureVncServer::start(const MacOsCaptureTarget& target,
 		outPort = port;
 		outPassword = password;
 
+		// Optional parallel H.264 ABR broadcast server (older clients fall back to VNC automatically)
+		m_h264Port = 0;
+		m_h264Token.clear();
+		m_h264HasClients.store(false);
+		m_h264ForceKeyframe.store(true);
+		m_h264StartMs = QDateTime::currentMSecsSinceEpoch();
+		m_h264LastEncodeMs = 0;
+		m_h264TargetFps = fps;
+
+		if (VeyonCore::config().h264StreamingEnabled() && H264Encoder::isAvailable())
+		{
+			m_h264Token = QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+			m_h264Encoder = new H264Encoder();
+			m_h264Server = new H264StreamServer(this);
+			m_h264Server->setFpsBounds(10, qMax(10, fps));
+
+			connect(m_h264Server, &H264StreamServer::clientCountChanged, this, [this](int) {
+				m_h264HasClients.store(m_h264Server && m_h264Server->hasAuthenticatedClients());
+			});
+			connect(m_h264Server, &H264StreamServer::keyframeRequested, this, [this]() {
+				m_h264ForceKeyframe.store(true);
+			});
+			connect(m_h264Server, &H264StreamServer::parametersUpdated, this, [this](int bitrateBps, int targetFps) {
+				m_h264TargetFps = targetFps;
+				QMutexLocker encLock(&m_h264EncoderMutex);
+				if (m_h264Encoder)
+				{
+					m_h264Encoder->updateBitrateAndFps(bitrateBps, targetFps);
+				}
+				QMutexLocker scrLock(&m_screenMutex);
+				if (m_rfbScreen)
+				{
+					m_rfbScreen->deferUpdateTime = (targetFps <= 15) ? 25 : (targetFps <= 22 ? 12 : 5);
+				}
+			});
+
+			const int desiredH264Port = VeyonCore::config().demoServerPort() + VeyonCore::sessionId() + 50;
+			if (m_h264Server->start(m_h264Token, desiredH264Port, VeyonCore::config().vncNetworkProfile()) ||
+				m_h264Server->start(m_h264Token, 0, VeyonCore::config().vncNetworkProfile()))
+			{
+				m_h264Port = m_h264Server->serverPort();
+				const auto params = m_h264Server->currentParameters();
+				m_h264TargetFps = params.targetFps;
+				m_h264Encoder->configure(targetSize.width(), targetSize.height(), params.targetFps, params.bitrateBps);
+			}
+			else
+			{
+				delete m_h264Server;
+				m_h264Server = nullptr;
+				delete m_h264Encoder;
+				m_h264Encoder = nullptr;
+				m_h264Token.clear();
+			}
+		}
+
 		vInfo() << "MacOsScreenCaptureVncServer started:" << targetSize << "on 127.0.0.1:" << port
-				<< "fps:" << fps;
+				<< "fps:" << fps << "h264Port:" << m_h264Port;
 		return true;
 	}
 }
@@ -724,6 +785,25 @@ void MacOsScreenCaptureVncServer::stop()
 		delete m_vncThread;
 		m_vncThread = nullptr;
 	}
+
+	m_h264HasClients.store(false);
+	if (m_h264Server)
+	{
+		m_h264Server->stop();
+		delete m_h264Server;
+		m_h264Server = nullptr;
+	}
+	{
+		QMutexLocker encLock(&m_h264EncoderMutex);
+		if (m_h264Encoder)
+		{
+			m_h264Encoder->close();
+			delete m_h264Encoder;
+			m_h264Encoder = nullptr;
+		}
+	}
+	m_h264Port = 0;
+	m_h264Token.clear();
 
 	cleanupVncServer();
 }
@@ -795,7 +875,26 @@ bool MacOsScreenCaptureVncServer::initVncServer(int width, int height, int port,
 	if (m_rfbScreen->listenSock == RFB_INVALID_SOCKET)
 	{
 		vCritical() << "MacOsScreenCaptureVncServer: failed to listen on 127.0.0.1:" << port;
-		cleanupVncServer();
+		m_h264HasClients.store(false);
+	if (m_h264Server)
+	{
+		m_h264Server->stop();
+		delete m_h264Server;
+		m_h264Server = nullptr;
+	}
+	{
+		QMutexLocker encLock(&m_h264EncoderMutex);
+		if (m_h264Encoder)
+		{
+			m_h264Encoder->close();
+			delete m_h264Encoder;
+			m_h264Encoder = nullptr;
+		}
+	}
+	m_h264Port = 0;
+	m_h264Token.clear();
+
+	cleanupVncServer();
 		return false;
 	}
 
@@ -945,6 +1044,43 @@ void MacOsScreenCaptureVncServer::handleCapturedFrame(const uint8_t* bgraData,
 	if (dirtyMaxY >= dirtyMinY && dirtyMaxX > dirtyMinX)
 	{
 		rfbMarkRectAsModified(m_rfbScreen, dirtyMinX, dirtyMinY, dirtyMaxX, dirtyMaxY + 1);
+	}
+
+	// Optional single-encode H.264 hardware broadcast (zero cost when no H.264 clients connected)
+	if (m_h264HasClients.load(std::memory_order_relaxed) && m_running.load() && !m_stopping.load())
+	{
+		const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+		const int minIntervalMs = qMax(16, 1000 / qMax(5, m_h264TargetFps));
+		const bool forceIdr = m_h264ForceKeyframe.exchange(false);
+		if (forceIdr || (nowMs - m_h264LastEncodeMs) >= minIntervalMs)
+		{
+			m_h264LastEncodeMs = nowMs;
+			H264EncodedPacket packet;
+			bool encoded = false;
+			{
+				QMutexLocker encLock(&m_h264EncoderMutex);
+				if (m_h264Encoder)
+				{
+					encoded = m_h264Encoder->encodeBgra(
+						bgraData,
+						width,
+						height,
+						bytesPerRow,
+						static_cast<uint64_t>(qMax<qint64>(0, nowMs - m_h264StartMs)),
+						forceIdr,
+						packet);
+				}
+			}
+			if (encoded && m_h264Server)
+			{
+				QMetaObject::invokeMethod(m_h264Server, [this, packet = std::move(packet), width, height]() {
+					if (m_h264Server && m_running.load() && !m_stopping.load())
+					{
+						m_h264Server->broadcastFrame(packet, width, height);
+					}
+				}, Qt::QueuedConnection);
+			}
+		}
 	}
 }
 

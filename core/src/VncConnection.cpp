@@ -170,6 +170,11 @@ VncConnection::VncConnection(QObject* parent) :
 	m_updateIntervalSleeper(),
 	m_framebufferUpdateInterval(0)
 {
+	m_networkProfile.store(VeyonCore::config().vncNetworkProfile());
+	m_effectiveProfile.store(m_networkProfile.load() == VncConnectionConfiguration::NetworkProfile::Auto
+								 ? VncConnectionConfiguration::NetworkProfile::LanFast
+								 : m_networkProfile.load());
+
 	if (VeyonCore::config().useCustomVncConnectionSettings())
 	{
 		m_threadTerminationTimeout = VeyonCore::config().vncConnectionThreadTerminationTimeout();
@@ -346,6 +351,44 @@ void VncConnection::setQuality(VncConnectionConfiguration::Quality quality)
 	{
 		enqueueEvent(new VncFullFramebufferUpdateRequestEvent);
 	}
+}
+
+
+
+void VncConnection::setNetworkProfile(VncConnectionConfiguration::NetworkProfile profile)
+{
+	const auto previous = m_networkProfile.exchange(profile);
+	if (previous == profile)
+	{
+		return;
+	}
+
+	if (profile != VncConnectionConfiguration::NetworkProfile::Auto)
+	{
+		m_effectiveProfile.store(profile);
+		m_consecutiveSlowSamples = 0;
+		m_consecutiveFastSamples = 0;
+		m_extraUpdateIntervalMs = (profile == VncConnectionConfiguration::NetworkProfile::LowBandwidth) ? 30 : 0;
+	}
+
+	vInfo() << "VncConnection" << m_host << "network profile set to" << static_cast<int>(profile);
+	setControlFlag(ControlFlag::UpdateQuality, true);
+}
+
+
+
+VncConnectionConfiguration::StreamStats VncConnection::streamStats() const
+{
+	QMutexLocker locker(&m_statsMutex);
+	VncConnectionConfiguration::StreamStats stats;
+	stats.effectiveProfile = m_effectiveProfile.load();
+	stats.rttMs = m_lastSmoothedRttMs;
+	stats.throughputKbps = m_lastThroughputKbps;
+	stats.fps = m_lastFps;
+	stats.compressLevel = m_activeCompressLevel;
+	stats.qualityLevel = m_activeQualityLevel;
+	stats.extraUpdateIntervalMs = m_extraUpdateIntervalMs;
+	return stats;
 }
 
 
@@ -557,6 +600,15 @@ void VncConnection::establishConnection()
 		{
 			m_fullFramebufferUpdateTimer.restart();
 			m_incrementalFramebufferUpdateTimer.restart();
+			m_adaptiveSampleTimer.restart();
+			m_adaptiveCooldownTimer.restart();
+			m_rttTimerActive = false;
+			m_sampleBytesReceived.store(0);
+			m_sampleFramesReceived = 0;
+			m_sampleRttSumMs = 0;
+			m_sampleRttCount = 0;
+			m_consecutiveSlowSamples = 0;
+			m_consecutiveFastSamples = 0;
 
 			VeyonCore::platform().networkFunctions().configureSocketKeepalive(static_cast<PlatformNetworkFunctions::Socket>(m_client->sock), true,
 																			  m_socketKeepaliveIdleTime, m_socketKeepaliveInterval, m_socketKeepaliveCount);
@@ -684,6 +736,8 @@ void VncConnection::handleConnection()
 
 		applyQualityChange();
 
+		evaluateAdaptiveProfile();
+
 		sendEvents();
 
 		updatePresentationMode();
@@ -791,6 +845,11 @@ void VncConnection::requestFrameufferUpdate(FramebufferUpdateType updateType)
 {
 	if (isControlFlagSet(ControlFlag::SkipFramebufferUpdates) == false)
 	{
+		if (m_rttTimerActive == false)
+		{
+			m_rttTimer.restart();
+			m_rttTimerActive = true;
+		}
 		switch (updateType)
 		{
 		case FramebufferUpdateType::Incremental:
@@ -809,6 +868,15 @@ void VncConnection::finishFrameBufferUpdate()
 {
 	presentFramebufferUpdate();
 	updatePresentationMode();
+
+	if (m_rttTimerActive)
+	{
+		const int sampleRtt = static_cast<int>(qBound(qint64{0}, m_rttTimer.elapsed(), qint64{5000}));
+		m_sampleRttSumMs += sampleRtt;
+		++m_sampleRttCount;
+		m_rttTimerActive = false;
+	}
+	++m_sampleFramesReceived;
 
 	m_incrementalFramebufferUpdateTimer.restart();
 	m_fullFramebufferUpdateTimer.restart();
@@ -904,36 +972,246 @@ int VncConnection::fullFramebufferUpdateTimeout() const
 
 int VncConnection::incrementalFramebufferUpdateTimeout() const
 {
-	return std::max(MinimumFramebufferUpdateInterval,
-					m_framebufferState == FramebufferState::Valid ?
-						int(m_framebufferUpdateInterval) :
-						std::min(int(m_framebufferUpdateInterval), m_initialFramebufferUpdateTimeout));
+	const int baseInterval = m_framebufferState == FramebufferState::Valid ?
+		int(m_framebufferUpdateInterval) :
+		std::min(int(m_framebufferUpdateInterval), m_initialFramebufferUpdateTimeout);
+	return std::max(MinimumFramebufferUpdateInterval, baseInterval + m_extraUpdateIntervalMs);
 }
 
 
 
 void VncConnection::updateEncodingSettingsFromQuality()
 {
-	m_client->appData.encodingsString = m_quality == VncConnectionConfiguration::Quality::Highest ?
-		"zrle ultra copyrect hextile zlib corre rre raw" :
-		"tight zywrle zrle ultra";
+	auto profile = m_networkProfile.load();
+	if (profile == VncConnectionConfiguration::NetworkProfile::Auto)
+	{
+		profile = m_effectiveProfile.load();
+	}
 
-	m_client->appData.compressLevel =
-		m_quality == VncConnectionConfiguration::Quality::Highest ? 1 : 9;
+	const bool isHighest = (m_quality == VncConnectionConfiguration::Quality::Highest);
+	const bool isMonitoringLow = (m_quality == VncConnectionConfiguration::Quality::Low ||
+								  m_quality == VncConnectionConfiguration::Quality::Lowest);
 
-	m_client->appData.qualityLevel = [this] {
-		switch (m_quality)
+	int qualityLevel = 5;
+	switch (m_quality)
+	{
+	case VncConnectionConfiguration::Quality::Highest: qualityLevel = 9; break;
+	case VncConnectionConfiguration::Quality::High: qualityLevel = 7; break;
+	case VncConnectionConfiguration::Quality::Medium: qualityLevel = 5; break;
+	case VncConnectionConfiguration::Quality::Low: qualityLevel = 3; break;
+	case VncConnectionConfiguration::Quality::Lowest: qualityLevel = 0; break;
+	}
+
+	int compressLevel = 1;
+	bool enableJPEG = !isHighest;
+	const char* encodings = "tight copyrect hextile zrle ultra";
+
+	switch (profile)
+	{
+	case VncConnectionConfiguration::NetworkProfile::LanFast:
+		if (isHighest)
 		{
-		case VncConnectionConfiguration::Quality::Highest: return 9;
-		case VncConnectionConfiguration::Quality::High: return 7;
-		case VncConnectionConfiguration::Quality::Medium: return 5;
-		case VncConnectionConfiguration::Quality::Low: return 3;
-		case VncConnectionConfiguration::Quality::Lowest: return 0;
+			encodings = "copyrect hextile zrle ultra zlib corre rre raw";
+			compressLevel = 1;
+			enableJPEG = false;
+			qualityLevel = 9;
 		}
-		return 5;
-	}();
+		else
+		{
+			encodings = "tight copyrect hextile zrle ultra";
+			compressLevel = 1;
+			enableJPEG = true;
+			qualityLevel = qMin(9, qualityLevel + 1);
+		}
+		m_extraUpdateIntervalMs = 0;
+		break;
 
-	m_client->appData.enableJPEG = m_quality != VncConnectionConfiguration::Quality::Highest;
+	case VncConnectionConfiguration::NetworkProfile::Balanced:
+		encodings = "tight zywrle zrle ultra";
+		compressLevel = isMonitoringLow ? 5 : 3;
+		enableJPEG = true;
+		qualityLevel = isHighest ? 7 : qBound(1, qualityLevel, 7);
+		m_extraUpdateIntervalMs = 0;
+		break;
+
+	case VncConnectionConfiguration::NetworkProfile::LowBandwidth:
+		encodings = "tight zrle";
+		compressLevel = 7;
+		enableJPEG = true;
+		qualityLevel = isHighest ? 4 : qBound(0, qualityLevel, 4);
+		m_extraUpdateIntervalMs = isMonitoringLow ? 100 : 30;
+		break;
+
+	case VncConnectionConfiguration::NetworkProfile::Auto:
+		break;
+	}
+
+	m_client->appData.encodingsString = encodings;
+	m_client->appData.compressLevel = compressLevel;
+	m_client->appData.qualityLevel = qualityLevel;
+	m_client->appData.enableJPEG = enableJPEG;
+
+	QMutexLocker locker(&m_statsMutex);
+	m_activeCompressLevel = compressLevel;
+	m_activeQualityLevel = qualityLevel;
+}
+
+
+
+void VncConnection::recordBytesReceived(qint64 bytes)
+{
+	if (bytes > 0)
+	{
+		m_sampleBytesReceived.fetch_add(bytes, std::memory_order_relaxed);
+	}
+}
+
+
+
+void VncConnection::evaluateAdaptiveProfile()
+{
+	if (m_client == nullptr ||
+		m_framebufferState != FramebufferState::Valid ||
+		isControlFlagSet(ControlFlag::SkipFramebufferUpdates))
+	{
+		return;
+	}
+
+	const qint64 elapsedMs = m_adaptiveSampleTimer.elapsed();
+	if (elapsedMs < AdaptiveSampleWindowMs)
+	{
+		return;
+	}
+
+	const qint64 bytes = m_sampleBytesReceived.exchange(0, std::memory_order_relaxed);
+	const int frames = m_sampleFramesReceived;
+	const int avgRtt = m_sampleRttCount > 0 ? (m_sampleRttSumMs / m_sampleRttCount) : m_lastSmoothedRttMs;
+	m_sampleFramesReceived = 0;
+	m_sampleRttSumMs = 0;
+	m_sampleRttCount = 0;
+	m_adaptiveSampleTimer.restart();
+
+	const int throughputKbps = elapsedMs > 0 ? static_cast<int>((bytes * 8) / elapsedMs) : 0;
+	const double fps = elapsedMs > 0 ? (static_cast<double>(frames) * 1000.0 / static_cast<double>(elapsedMs)) : 0.0;
+	const int smoothedRtt = m_lastSmoothedRttMs > 0 ? ((m_lastSmoothedRttMs * 2 + avgRtt) / 3) : avgRtt;
+
+	{
+		QMutexLocker locker(&m_statsMutex);
+		m_lastSmoothedRttMs = smoothedRtt;
+		m_lastThroughputKbps = throughputKbps;
+		m_lastFps = fps;
+	}
+
+	Q_EMIT streamStatsUpdated(streamStats());
+
+	if (m_networkProfile.load() != VncConnectionConfiguration::NetworkProfile::Auto)
+	{
+		return;
+	}
+
+	const auto current = m_effectiveProfile.load();
+	m_eventQueueMutex.lock();
+	const int queueDepth = m_eventQueue.size();
+	m_eventQueueMutex.unlock();
+
+	// Only evaluate downgrades/upgrades when there is actual frame/update activity
+	if (frames == 0 && bytes == 0 && queueDepth == 0)
+	{
+		return;
+	}
+
+	using Profile = VncConnectionConfiguration::NetworkProfile;
+	Profile target = current;
+
+	const bool isSlowForLan = (smoothedRtt > 40) || (queueDepth >= 12);
+	const bool isVerySlow = (smoothedRtt > 90) || (queueDepth >= 24);
+	const bool isFastForUpgrade = (smoothedRtt < 15) && (queueDepth < 4);
+	const bool isOkForBalanced = (smoothedRtt < 45) && (queueDepth < 8);
+
+	if (current == Profile::LanFast)
+	{
+		if (isVerySlow || isSlowForLan)
+		{
+			++m_consecutiveSlowSamples;
+			m_consecutiveFastSamples = 0;
+			if (m_consecutiveSlowSamples >= AdaptiveDowngradeThreshold)
+			{
+				target = isVerySlow ? Profile::LowBandwidth : Profile::Balanced;
+			}
+		}
+		else
+		{
+			m_consecutiveSlowSamples = 0;
+		}
+	}
+	else if (current == Profile::Balanced)
+	{
+		if (isVerySlow)
+		{
+			++m_consecutiveSlowSamples;
+			m_consecutiveFastSamples = 0;
+			if (m_consecutiveSlowSamples >= AdaptiveDowngradeThreshold)
+			{
+				target = Profile::LowBandwidth;
+			}
+		}
+		else if (isFastForUpgrade)
+		{
+			++m_consecutiveFastSamples;
+			m_consecutiveSlowSamples = 0;
+			if (m_consecutiveFastSamples >= AdaptiveUpgradeThreshold)
+			{
+				target = Profile::LanFast;
+			}
+		}
+		else
+		{
+			m_consecutiveSlowSamples = 0;
+			m_consecutiveFastSamples = 0;
+		}
+	}
+	else if (current == Profile::LowBandwidth)
+	{
+		if (isOkForBalanced)
+		{
+			++m_consecutiveFastSamples;
+			m_consecutiveSlowSamples = 0;
+			if (m_consecutiveFastSamples >= AdaptiveUpgradeThreshold)
+			{
+				target = Profile::Balanced;
+			}
+		}
+		else
+		{
+			m_consecutiveFastSamples = 0;
+		}
+	}
+
+	if (target != current && m_adaptiveCooldownTimer.elapsed() >= AdaptiveReconfigureCooldownMs)
+	{
+		const bool improved = static_cast<int>(target) < static_cast<int>(current);
+		m_effectiveProfile.store(target);
+		m_consecutiveSlowSamples = 0;
+		m_consecutiveFastSamples = 0;
+		m_adaptiveCooldownTimer.restart();
+		updateEncodingSettingsFromQuality();
+		SetFormatAndEncodings(m_client);
+
+		if (improved)
+		{
+			requestFrameufferUpdate(FramebufferUpdateType::Full);
+		}
+
+		vInfo() << "VncConnection" << m_host << "adaptive profile:"
+				<< static_cast<int>(current) << "->" << static_cast<int>(target)
+				<< "rtt:" << smoothedRtt << "ms"
+				<< "kbps:" << throughputKbps
+				<< "fps:" << fps
+				<< "compress:" << m_activeCompressLevel
+				<< "jpegQ:" << m_activeQualityLevel;
+
+		Q_EMIT streamStatsUpdated(streamStats());
+	}
 }
 
 
@@ -1028,7 +1306,15 @@ qint64 VncConnection::libvncClientDispatcher(char* buffer, const qint64 bytes,
 	switch (operation)
 	{
 	case SocketDevice::SocketOpRead:
-		return ReadFromRFBServer(client, buffer, static_cast<unsigned int>(bytes)) ? bytes : 0;
+		if (ReadFromRFBServer(client, buffer, static_cast<unsigned int>(bytes)))
+		{
+			if (auto* connection = static_cast<VncConnection*>(clientData(client, VncConnectionTag)))
+			{
+				connection->recordBytesReceived(bytes);
+			}
+			return bytes;
+		}
+		return 0;
 
 	case SocketDevice::SocketOpWrite:
 		return WriteToRFBServer(client, buffer, static_cast<unsigned int>(bytes)) ? bytes : 0;

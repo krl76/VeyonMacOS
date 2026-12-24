@@ -20,6 +20,7 @@ class VncView;
 class VncViewWidget;
 class RemoteAccessWidget;
 class ToolButton;
+class H264StreamClient;
 
 // clazy:excludeall=ctor-missing-parent-argument
 
@@ -52,6 +53,7 @@ private:
 	void updateFeatureStates();
 	void populateDemoMenu();
 	void populateActionsMenu();
+	void populateNetworkMenu();
 
 	RemoteAccessWidget* m_parent;
 	QTimeLine m_showHideTimeLine;
@@ -59,6 +61,7 @@ private:
 	ToolButton* m_lockButton{nullptr};
 	ToolButton* m_demoButton{nullptr};
 	ToolButton* m_actionsButton{nullptr};
+	ToolButton* m_networkButton{nullptr};
 	ToolButton* m_pinButton;
 	ToolButton* m_viewOnlyButton;
 	ToolButton* m_selectScreenButton;
@@ -95,6 +98,10 @@ public:
 	void setViewOnly(bool viewOnly);
 	void takeScreenshot();
 	void updateLayout();
+	void startH264Stream(int port, const QByteArray& token);
+	void stopH264Stream(bool notifyServer = true);
+	bool isH264Active() const;
+	H264StreamClient* h264Client() const { return m_h264Client; }
 
 protected:
 	bool eventFilter(QObject* object, QEvent* event) override;
@@ -122,6 +129,8 @@ private:
 	QLabel* m_dropOverlay{nullptr};
 	QLabel* m_dropToast{nullptr};
 	QTimer* m_dropToastTimer{nullptr};
+	H264StreamClient* m_h264Client{nullptr};
+	bool m_h264Requested{false};
 
 	static constexpr int AppearDelay = 500;
 

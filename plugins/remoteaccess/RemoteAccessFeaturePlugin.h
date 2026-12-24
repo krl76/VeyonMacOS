@@ -3,10 +3,16 @@
 
 #pragma once
 
+#include <QMutex>
+#include <QThread>
+#include <atomic>
+
 #include "CommandLinePluginInterface.h"
 #include "Computer.h"
 #include "FeatureProviderInterface.h"
 
+class H264Encoder;
+class H264StreamServer;
 class VncView;
 
 class RemoteAccessFeaturePlugin : public QObject, CommandLinePluginInterface, FeatureProviderInterface, PluginInterface
@@ -18,12 +24,24 @@ public:
 	enum class Argument {
 		HostName,
 		ClipboardText,
-		ClipboardImage
+		ClipboardImage,
+		H264Command,
+		H264Port,
+		H264Token,
+		H264NetworkProfile
 	};
 	Q_ENUM(Argument)
 
+	enum class H264Command {
+		Start,
+		Stop,
+		Ready,
+		SetProfile
+	};
+	Q_ENUM(H264Command)
+
 	explicit RemoteAccessFeaturePlugin(QObject* parent = nullptr);
-	~RemoteAccessFeaturePlugin() override = default;
+	~RemoteAccessFeaturePlugin() override;
 
 	Plugin::Uid uid() const override
 	{
@@ -118,9 +136,13 @@ private:
 
 	void updateClipboardData();
 
+	bool startH264CaptureServer(int profileValue, int& outPort, QByteArray& outToken);
+	void stopH264CaptureServer();
+
 	const Feature m_remoteViewFeature;
 	const Feature m_remoteControlFeature;
 	const Feature m_clipboardExchangeFeature;
+	const Feature m_h264StreamFeature;
 	const FeatureList m_features;
 
 	QMap<QString, QString> m_commands;
@@ -132,4 +154,13 @@ private:
 	QImage m_clipboardImage;
 
 	QList<QPair<QPointer<QObject>, VncView*>> m_vncViews{};
+
+	H264StreamServer* m_h264Server{nullptr};
+	H264Encoder* m_h264Encoder{nullptr};
+	QThread* m_h264CaptureThread{nullptr};
+	std::atomic<bool> m_h264CaptureRunning{false};
+	std::atomic<bool> m_h264ForceKeyframe{true};
+	std::atomic<int> m_h264TargetFps{24};
+	QMutex m_h264EncoderMutex;
+	QByteArray m_h264SessionToken{};
 };

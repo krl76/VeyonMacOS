@@ -5,12 +5,17 @@
 #include <QIcon>
 
 #include "DemoClient.h"
+#include "H264Codec.h"
+#include "H264StreamTransport.h"
 #include "LockWidget.h"
 #include "PlatformCoreFunctions.h"
+#include "VeyonConfiguration.h"
+#include "VncConnection.h"
 #include "VncViewWidget.h"
 
 
-DemoClient::DemoClient(const QString& host, int port, bool fullscreen, QRect viewport, QObject* parent) :
+DemoClient::DemoClient(const QString& host, int port, bool fullscreen, QRect viewport, QObject* parent,
+					   int h264Port, const QByteArray& h264Token) :
 	QObject(parent),
 	m_computerControlInterface(ComputerControlInterface::Pointer::create(Computer({}, host, host), port, this))
 {
@@ -45,12 +50,50 @@ DemoClient::DemoClient(const QString& host, int port, bool fullscreen, QRect vie
 	VeyonCore::platform().coreFunctions().raiseWindow(m_toplevel, fullscreen);
 
 	VeyonCore::platform().coreFunctions().disableScreenSaver();
+
+	// Upgrade to H.264 stream when advertised by server; fall back seamlessly to VNC on error/disconnect
+	if (h264Port > 0 && !h264Token.isEmpty() && VeyonCore::config().h264StreamingEnabled() && H264Decoder::isAvailable())
+	{
+		m_h264Client = new H264StreamClient(this);
+		connect(m_h264Client, &H264StreamClient::frameDecoded, this, [this](const QImage& frame) {
+			if (m_vncView)
+			{
+				if (m_vncView->hasExternalFrame() == false && m_vncView->connection())
+				{
+					m_vncView->connection()->setSkipFramebufferUpdates(true);
+				}
+				m_vncView->setExternalFrame(frame);
+			}
+		});
+		auto fallbackToVnc = [this]() {
+			if (m_vncView)
+			{
+				m_vncView->clearExternalFrame();
+				if (m_vncView->connection())
+				{
+					m_vncView->connection()->setSkipFramebufferUpdates(false);
+				}
+			}
+		};
+		connect(m_h264Client, &H264StreamClient::disconnected, this, fallbackToVnc);
+		connect(m_h264Client, &H264StreamClient::errorOccurred, this, [fallbackToVnc](const QString& reason) {
+			vDebug() << "DemoClient H.264 fallback to VNC:" << reason;
+			fallbackToVnc();
+		});
+		m_h264Client->connectToHost(host, h264Port, h264Token);
+	}
 }
 
 
 
 DemoClient::~DemoClient()
 {
+	if (m_h264Client)
+	{
+		m_h264Client->disconnectFromHost();
+		delete m_h264Client;
+		m_h264Client = nullptr;
+	}
 	VeyonCore::platform().coreFunctions().restoreScreenSaverSettings();
 
 	delete m_toplevel;

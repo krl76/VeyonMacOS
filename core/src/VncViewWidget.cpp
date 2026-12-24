@@ -113,6 +113,37 @@ void VncViewWidget::setViewOnly(bool enabled)
 
 
 
+void VncViewWidget::setExternalFrame(const QImage& frame)
+{
+	if (frame.isNull())
+	{
+		return;
+	}
+	const bool sizeChanged = (m_externalFrame.size() != frame.size());
+	m_externalFrame = frame;
+	m_scaledImageOutdated = true;
+	if (sizeChanged)
+	{
+		Q_EMIT sizeHintChanged();
+		updateGeometry();
+	}
+	update();
+}
+
+
+
+void VncViewWidget::clearExternalFrame()
+{
+	if (!m_externalFrame.isNull())
+	{
+		m_externalFrame = {};
+		m_scaledImageOutdated = true;
+		update();
+	}
+}
+
+
+
 void VncViewWidget::updateView(int x, int y, int w, int h)
 {
 	m_scaledImageOutdated = true;
@@ -254,7 +285,7 @@ void VncViewWidget::paintEvent(QPaintEvent* paintEvent)
 	QPainter p(this);
 	p.setRenderHint(QPainter::SmoothPixmapTransform);
 
-	const auto& image = connection()->image();
+	const auto& image = m_externalFrame.isNull() ? connection()->image() : m_externalFrame;
 
 	if (image.isNull() || image.format() == QImage::Format_Invalid)
 	{

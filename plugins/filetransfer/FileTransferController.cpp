@@ -11,6 +11,7 @@
 #include "FileReadThread.h"
 #include "FileTransferController.h"
 #include "FileTransferPlugin.h"
+#include "VeyonConfiguration.h"
 
 
 FileTransferController::FileTransferController(FileTransferPlugin* plugin) :
@@ -181,6 +182,8 @@ void FileTransferController::start()
 {
 	if (isRunning() == false && m_files.isEmpty() == false)
 	{
+		m_adaptiveChunk.reset();
+		m_waitingForChunkDrain = false;
 		m_currentFileIndex = 0;
 		m_fileState = FileStateOpen;
 		m_processTimer.start();
@@ -357,7 +360,7 @@ bool FileTransferController::openFile()
 	}
 
 	// start reading initial chunk in background
-	m_fileReadThread->readNextChunk(ChunkSize);
+	m_fileReadThread->readNextChunk(m_adaptiveChunk.currentChunkSize());
 
 	m_currentTransferId = QUuid::createUuid();
 
@@ -387,15 +390,35 @@ bool FileTransferController::transferFile()
 	}
 
 	// wait for all clients to catch up and current data chunk to be read completely
-	if (allQueuesEmpty() == false || m_fileReadThread->isChunkReady() == false)
+	if (allQueuesEmpty() == false)
 	{
 		return false;
 	}
 
-	m_plugin->sendDataMessage(m_currentTransferId, m_fileReadThread->currentChunk(), m_interfaces);
+	if (m_waitingForChunkDrain)
+	{
+		m_waitingForChunkDrain = false;
+		if (m_adaptiveChunk.recordChunkCompleted(VeyonCore::config().vncNetworkProfile()))
+		{
+			vDebug() << "FileTransfer adaptive chunk size:"
+					 << (m_adaptiveChunk.currentChunkSize() / 1024) << "KB"
+					 << "throughput:" << static_cast<int>(m_adaptiveChunk.smoothedBytesPerSec() / 1024.0) << "KB/s";
+		}
+	}
+
+	if (m_fileReadThread->isChunkReady() == false)
+	{
+		return false;
+	}
+
+	const auto chunk = m_fileReadThread->currentChunk();
+	m_adaptiveChunk.markChunkDispatched(chunk.size());
+	m_waitingForChunkDrain = true;
+
+	m_plugin->sendDataMessage(m_currentTransferId, chunk, m_interfaces);
 	Q_EMIT dataChunkSent();
 
-	m_fileReadThread->readNextChunk(ChunkSize);
+	m_fileReadThread->readNextChunk(m_adaptiveChunk.currentChunkSize());
 
 	return m_fileReadThread->atEnd();
 }

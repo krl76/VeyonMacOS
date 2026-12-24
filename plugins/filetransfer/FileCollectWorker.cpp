@@ -7,6 +7,7 @@
 #include "FileCollectWorker.h"
 #include "FileTransferPlugin.h"
 #include "Filesystem.h"
+#include "VeyonConfiguration.h"
 
 
 static QStringList listFilesInDirectory(const QString& dirPath, const QList<QRegularExpression>& excludeRegExes, bool recursive = false)
@@ -105,6 +106,7 @@ QPair<FileCollectWorker::TransferState, QString> FileCollectWorker::startNextTra
 	m_currentFile.setFileName(m_sourceDirectory + std::as_const(m_files)[newFileIndex]);
 	if (m_currentFile.open(QFile::ReadOnly))
 	{
+		m_adaptiveChunk.reset();
 		m_currentFileIndex = newFileIndex;
 		return {TransferState::Started, m_currentFile.fileName()};
 	}
@@ -131,7 +133,11 @@ void FileCollectWorker::cancelCurrentTransfer()
 
 QByteArray FileCollectWorker::readNextChunk()
 {
-	return m_currentFile.read(ChunkSize);
+	m_adaptiveChunk.recordChunkCompleted(VeyonCore::config().vncNetworkProfile());
+	const int chunkSize = m_adaptiveChunk.currentChunkSize();
+	const auto data = m_currentFile.read(chunkSize);
+	m_adaptiveChunk.markChunkDispatched(data.size());
+	return data;
 }
 
 

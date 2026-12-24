@@ -3,6 +3,7 @@
 
 #include <QActionGroup>
 #include <QBitmap>
+#include <QDir>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
@@ -24,6 +25,9 @@
 #include "Computer.h"
 #include "ComputerControlInterface.h"
 #include "FeatureManager.h"
+#include "Filesystem.h"
+#include "H264Codec.h"
+#include "H264StreamTransport.h"
 #include "MonitoringMode.h"
 #include "PlatformCoreFunctions.h"
 #include "PluginManager.h"
@@ -34,6 +38,7 @@
 #include "VeyonConfiguration.h"
 #include "VeyonConnection.h"
 #include "VeyonMasterInterface.h"
+#include "VncConnectionConfiguration.h"
 #include "VncViewWidget.h"
 #include "rfb/keysym.h"
 
@@ -44,6 +49,7 @@ const Feature::Uid RemoteViewFeatureUid(QStringLiteral("a18e545b-1321-4d4e-ac34-
 const Feature::Uid RemoteControlFeatureUid(QStringLiteral("ca00ad68-1709-4abe-85e2-48dff6ccf8a2"));
 const Feature::Uid ScreenshotFeatureUid(QStringLiteral("d5ee3aac-2a87-4d05-b827-0c20344490bd"));
 const Feature::Uid DistributeFilesFeatureUid(QStringLiteral("4a70bd5a-fab2-4a4b-a92a-a1e81d2b75ed"));
+const Feature::Uid H264StreamFeatureUid(QStringLiteral("f24d7c1b-7d9a-4e20-9a3f-09c44b2f6a11"));
 
 QStringList extractLocalDropPaths(const QMimeData* mimeData)
 {
@@ -191,6 +197,14 @@ RemoteAccessWidgetToolBar::RemoteAccessWidgetToolBar(RemoteAccessWidget* parent,
 		m_actionsButton->setPopupMode(QToolButton::InstantPopup);
 	}
 
+	const bool isRuUi = (QLocale().language() == QLocale::Russian);
+	m_networkButton = new ToolButton(QPixmap(QStringLiteral(":/core/document-edit.png")),
+									 isRuUi ? QStringLiteral("Сеть / Кодек") : tr("Network / Codec"));
+	auto* networkMenu = new QMenu(this);
+	connect(networkMenu, &QMenu::aboutToShow, this, &RemoteAccessWidgetToolBar::populateNetworkMenu);
+	m_networkButton->setMenu(networkMenu);
+	m_networkButton->setPopupMode(QToolButton::InstantPopup);
+
 	auto layout = new QHBoxLayout(this);
 	layout->setContentsMargins(1, 1, 1, 1);
 	layout->setSpacing(1);
@@ -207,6 +221,10 @@ RemoteAccessWidgetToolBar::RemoteAccessWidgetToolBar(RemoteAccessWidget* parent,
 	if (m_actionsButton)
 	{
 		layout->addWidget(m_actionsButton);
+	}
+	if (m_networkButton)
+	{
+		layout->addWidget(m_networkButton);
 	}
 	layout->addWidget(m_selectScreenButton);
 	layout->addWidget(m_sendShortcutButton);
@@ -570,6 +588,112 @@ void RemoteAccessWidgetToolBar::populateDemoMenu()
 
 
 
+void RemoteAccessWidgetToolBar::populateNetworkMenu()
+{
+	if (m_networkButton == nullptr || m_networkButton->menu() == nullptr)
+	{
+		return;
+	}
+
+	auto* menu = m_networkButton->menu();
+	menu->clear();
+
+	const bool isRu = (QLocale().language() == QLocale::Russian);
+	auto* conn = m_parent->vncView()->connection();
+	const auto currentProfile = VeyonCore::config().vncNetworkProfile();
+
+	auto profileLabel = [isRu](VncConnectionConfiguration::NetworkProfile p) {
+		switch (p)
+		{
+		case VncConnectionConfiguration::NetworkProfile::Auto:
+			return isRu ? QStringLiteral("Авто (адаптивно)") : tr("Auto (Adaptive)");
+		case VncConnectionConfiguration::NetworkProfile::LanFast:
+			return isRu ? QStringLiteral("LAN (макс. скорость)") : tr("LAN (Fast)");
+		case VncConnectionConfiguration::NetworkProfile::Balanced:
+			return isRu ? QStringLiteral("Wi-Fi (баланс)") : tr("Wi-Fi (Balanced)");
+		case VncConnectionConfiguration::NetworkProfile::LowBandwidth:
+			return isRu ? QStringLiteral("Экономный (медленная сеть)") : tr("Low Bandwidth");
+		}
+		return QString();
+	};
+
+	auto* profileGroup = new QActionGroup(menu);
+	for (const auto profile : {
+			 VncConnectionConfiguration::NetworkProfile::Auto,
+			 VncConnectionConfiguration::NetworkProfile::LanFast,
+			 VncConnectionConfiguration::NetworkProfile::Balanced,
+			 VncConnectionConfiguration::NetworkProfile::LowBandwidth})
+	{
+		auto* act = menu->addAction(profileLabel(profile), this, [this, conn, profile]() {
+			VeyonCore::config().setVncNetworkProfile(profile);
+			if (conn)
+			{
+				conn->setNetworkProfile(profile);
+			}
+			if (auto cci = m_parent->computerControlInterface(); cci && m_parent->isH264Active())
+			{
+				FeatureMessage msg{H264StreamFeatureUid, RemoteAccessFeaturePlugin::H264Command::SetProfile};
+				msg.addArgument(RemoteAccessFeaturePlugin::Argument::H264NetworkProfile, static_cast<int>(profile));
+				cci->sendFeatureMessage(msg);
+			}
+		});
+		act->setCheckable(true);
+		act->setChecked(currentProfile == profile);
+		profileGroup->addAction(act);
+	}
+
+	menu->addSeparator();
+
+	auto* h264Action = menu->addAction(
+		isRu ? QStringLiteral("Предпочитать H.264 (авто-fallback на VNC)") : tr("Prefer H.264 (auto fallback to VNC)"),
+		this, [this](bool checked) {
+			VeyonCore::config().setH264StreamingEnabled(checked);
+			if (!checked)
+			{
+				m_parent->stopH264Stream();
+			}
+			else if (auto cci = m_parent->computerControlInterface())
+			{
+				FeatureMessage msg{H264StreamFeatureUid, RemoteAccessFeaturePlugin::H264Command::Start};
+				msg.addArgument(RemoteAccessFeaturePlugin::Argument::H264NetworkProfile,
+								static_cast<int>(VeyonCore::config().vncNetworkProfile()));
+				cci->sendFeatureMessage(msg);
+			}
+		});
+	h264Action->setCheckable(true);
+	h264Action->setChecked(VeyonCore::config().h264StreamingEnabled());
+
+	menu->addSeparator();
+
+	QString statusLine;
+	if (m_parent->isH264Active() && m_parent->h264Client())
+	{
+		auto* hc = m_parent->h264Client();
+		statusLine = QStringLiteral("H.264 %1 · %2 ms · %3 fps · %4 kbps")
+						 .arg(H264Decoder::isHardwareAccelerated() ? QStringLiteral("HW") : QStringLiteral("SW"))
+						 .arg(hc->rttMs())
+						 .arg(QString::number(hc->decodedFps(), 'f', 1))
+						 .arg(hc->throughputKbps());
+	}
+	else if (conn)
+	{
+		const auto st = conn->streamStats();
+		statusLine = QStringLiteral("VNC (%1) · %2 ms · %3 fps · z%4/q%5")
+						 .arg(profileLabel(st.effectiveProfile))
+						 .arg(st.rttMs)
+						 .arg(QString::number(st.fps, 'f', 1))
+						 .arg(st.compressLevel)
+						 .arg(st.qualityLevel);
+	}
+	if (!statusLine.isEmpty())
+	{
+		auto* infoAction = menu->addAction(statusLine);
+		infoAction->setEnabled(false);
+	}
+}
+
+
+
 void RemoteAccessWidgetToolBar::populateActionsMenu()
 {
 	if (m_actionsButton == nullptr || m_actionsButton->menu() == nullptr)
@@ -730,13 +854,103 @@ RemoteAccessWidget::RemoteAccessWidget(const ComputerControlInterface::Pointer& 
 	updateLayout();
 
 	setViewOnly(startViewOnly);
+
+	// Request optional H.264 stream from updated peers (older peers ignore cleanly and stay on VNC)
+	if (VeyonCore::config().h264StreamingEnabled() && H264Decoder::isAvailable())
+	{
+		m_h264Requested = true;
+		QTimer::singleShot(400, this, [this]() {
+			if (m_computerControlInterface && VeyonCore::config().h264StreamingEnabled())
+			{
+				FeatureMessage msg{H264StreamFeatureUid, RemoteAccessFeaturePlugin::H264Command::Start};
+				msg.addArgument(RemoteAccessFeaturePlugin::Argument::H264NetworkProfile,
+								static_cast<int>(VeyonCore::config().vncNetworkProfile()));
+				m_computerControlInterface->sendFeatureMessage(msg);
+			}
+		});
+	}
 }
 
 
 
 RemoteAccessWidget::~RemoteAccessWidget()
 {
+	stopH264Stream();
 	delete m_vncView;
+}
+
+
+
+void RemoteAccessWidget::startH264Stream(int port, const QByteArray& token)
+{
+	if (!VeyonCore::config().h264StreamingEnabled() || !H264Decoder::isAvailable() || m_computerControlInterface.isNull())
+	{
+		return;
+	}
+
+	stopH264Stream(false);
+
+	m_h264Client = new H264StreamClient(this);
+	connect(m_h264Client, &H264StreamClient::frameDecoded, this, [this](const QImage& frame) {
+		if (m_vncView)
+		{
+			if (!m_vncView->hasExternalFrame() && m_vncView->connection())
+			{
+				m_vncView->connection()->setSkipFramebufferUpdates(true);
+				vInfo() << "RemoteAccessWidget: switched to H.264 stream for" << m_computerControlInterface->computerName();
+			}
+			m_vncView->setExternalFrame(frame);
+		}
+	});
+	connect(m_h264Client, &H264StreamClient::disconnected, this, [this]() {
+		stopH264Stream(true);
+	});
+	connect(m_h264Client, &H264StreamClient::errorOccurred, this, [this](const QString& reason) {
+		vDebug() << "RemoteAccessWidget H.264 fallback to VNC:" << reason;
+		stopH264Stream(true);
+	});
+
+	QString host = m_computerControlInterface->computer().hostAddress().toString();
+	const int colonIdx = host.lastIndexOf(QLatin1Char(':'));
+	if (colonIdx > 0 && host.contains(QLatin1Char('[')) == false && host.count(QLatin1Char(':')) == 1)
+	{
+		host = host.left(colonIdx);
+	}
+	m_h264Client->connectToHost(host, port, token);
+}
+
+
+
+void RemoteAccessWidget::stopH264Stream(bool notifyServer)
+{
+	if (m_h264Client)
+	{
+		m_h264Client->disconnect(this);
+		m_h264Client->disconnectFromHost();
+		m_h264Client->deleteLater();
+		m_h264Client = nullptr;
+	}
+	if (m_vncView)
+	{
+		m_vncView->clearExternalFrame();
+		if (m_vncView->connection())
+		{
+			m_vncView->connection()->setSkipFramebufferUpdates(false);
+		}
+	}
+	if (notifyServer && m_h264Requested && m_computerControlInterface)
+	{
+		FeatureMessage msg{H264StreamFeatureUid, RemoteAccessFeaturePlugin::H264Command::Stop};
+		m_computerControlInterface->sendFeatureMessage(msg);
+		m_h264Requested = false;
+	}
+}
+
+
+
+bool RemoteAccessWidget::isH264Active() const
+{
+	return m_h264Client != nullptr && m_h264Client->isConnected() && m_h264Client->hasDecodedFrame();
 }
 
 
@@ -1109,6 +1323,16 @@ void RemoteAccessWidget::setViewOnly(bool viewOnly)
 
 void RemoteAccessWidget::takeScreenshot()
 {
+	if (m_vncView && m_vncView->hasExternalFrame())
+	{
+		const auto user = m_computerControlInterface->userLoginName();
+		const auto host = m_computerControlInterface->computer().hostAddress().toString();
+		const auto fileName = Screenshot::constructFileName(user, host);
+		const auto dir = VeyonCore::filesystem().expandPath(VeyonCore::config().screenshotDirectory());
+		VeyonCore::filesystem().ensurePathExists(dir);
+		m_vncView->externalFrame().save(QDir(dir).filePath(fileName), "PNG");
+		return;
+	}
 	Screenshot().take(m_computerControlInterface);
 }
 

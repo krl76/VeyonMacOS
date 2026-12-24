@@ -82,6 +82,17 @@ public:
 
 	void setQuality(VncConnectionConfiguration::Quality quality);
 
+	void setNetworkProfile(VncConnectionConfiguration::NetworkProfile profile);
+	VncConnectionConfiguration::NetworkProfile networkProfile() const
+	{
+		return m_networkProfile.load();
+	}
+	VncConnectionConfiguration::NetworkProfile effectiveNetworkProfile() const
+	{
+		return m_effectiveProfile.load();
+	}
+	VncConnectionConfiguration::StreamStats streamStats() const;
+
 	void setUseRemoteCursor(bool enabled);
 
 	void setServerReachable();
@@ -149,6 +160,7 @@ Q_SIGNALS:
 	void cursorShapeUpdated(const QImage& cursorShape, int xh, int yh);
 	void gotCut(const QString& text);
 	void stateChanged();
+	void streamStatsUpdated(const VncConnectionConfiguration::StreamStats& stats);
 
 protected:
 	void run() override;
@@ -195,6 +207,8 @@ private:
 
 	void updateEncodingSettingsFromQuality();
 	void applyQualityChange();
+	void evaluateAdaptiveProfile();
+	void recordBytesReceived(qint64 bytes);
 
 	void sendEvents();
 
@@ -233,6 +247,8 @@ private:
 	// connection parameters and data
 	rfbClient* m_client;
 	std::atomic<VncConnectionConfiguration::Quality> m_quality{VncConnectionConfiguration::Quality::Highest};
+	std::atomic<VncConnectionConfiguration::NetworkProfile> m_networkProfile{VncConnectionConfiguration::NetworkProfile::Auto};
+	std::atomic<VncConnectionConfiguration::NetworkProfile> m_effectiveProfile{VncConnectionConfiguration::NetworkProfile::LanFast};
 	QString m_host;
 	int m_port;
 	int m_defaultPort{-1};
@@ -262,4 +278,28 @@ private:
 	// parts of the framebuffer received since it has been initialized, connection thread only
 	QRegion m_initialFramebufferUpdateRegion{};
 	QElapsedTimer m_initialFramebufferUpdateTimer{};
+
+	// adaptive network/encoding metrics
+	static constexpr qint64 AdaptiveSampleWindowMs = 1500;
+	static constexpr qint64 AdaptiveReconfigureCooldownMs = 4000;
+	static constexpr int AdaptiveDowngradeThreshold = 2;
+	static constexpr int AdaptiveUpgradeThreshold = 5;
+
+	QElapsedTimer m_adaptiveSampleTimer{};
+	QElapsedTimer m_adaptiveCooldownTimer{};
+	QElapsedTimer m_rttTimer{};
+	bool m_rttTimerActive{false};
+	std::atomic<qint64> m_sampleBytesReceived{0};
+	int m_sampleFramesReceived{0};
+	int m_sampleRttSumMs{0};
+	int m_sampleRttCount{0};
+	int m_lastSmoothedRttMs{0};
+	int m_lastThroughputKbps{0};
+	double m_lastFps{0.0};
+	int m_consecutiveSlowSamples{0};
+	int m_consecutiveFastSamples{0};
+	int m_activeCompressLevel{1};
+	int m_activeQualityLevel{9};
+	int m_extraUpdateIntervalMs{0};
+	mutable QMutex m_statsMutex;
 };

@@ -4,15 +4,21 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QClipboard>
+#include <QDateTime>
 #include <QInputDialog>
+#include <QScreen>
+#include <QUuid>
 
 #include "AuthenticationCredentials.h"
 #include "FeatureWorkerManager.h"
+#include "H264Codec.h"
+#include "H264StreamTransport.h"
 #include "RemoteAccessFeaturePlugin.h"
 #include "RemoteAccessWidget.h"
 #include "VeyonConfiguration.h"
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
+#include "VncConnectionConfiguration.h"
 #include "VncView.h"
 
 
@@ -37,7 +43,12 @@ RemoteAccessFeaturePlugin::RemoteAccessFeaturePlugin(QObject* parent) :
 							   Feature::Uid("8fa73e19-3d66-4d59-9783-c2a1bb07e20e"),
 							   Feature::Uid(),
 							   tr("Exchange clipboard contents"), {}, {}),
-	m_features({m_remoteViewFeature, m_remoteControlFeature, m_clipboardExchangeFeature}),
+	m_h264StreamFeature(QStringLiteral("H264RemoteStream"),
+						Feature::Flag::Meta,
+						Feature::Uid("f24d7c1b-7d9a-4e20-9a3f-09c44b2f6a11"),
+						Feature::Uid(),
+						tr("Adaptive H.264 remote stream"), {}, {}),
+	m_features({m_remoteViewFeature, m_remoteControlFeature, m_clipboardExchangeFeature, m_h264StreamFeature}),
 	m_commands({
 		{QStringLiteral("view"), m_remoteViewFeature.displayName()},
 		{QStringLiteral("control"), m_remoteControlFeature.displayName()},
@@ -50,6 +61,13 @@ RemoteAccessFeaturePlugin::RemoteAccessFeaturePlugin(QObject* parent) :
 		connect(QGuiApplication::clipboard(), &QClipboard::dataChanged,
 				this, &RemoteAccessFeaturePlugin::updateClipboardData);
 	}
+}
+
+
+
+RemoteAccessFeaturePlugin::~RemoteAccessFeaturePlugin()
+{
+	stopH264CaptureServer();
 }
 
 
@@ -154,6 +172,25 @@ bool RemoteAccessFeaturePlugin::handleFeatureMessage(ComputerControlInterface::P
 		return true;
 	}
 
+	if (message.featureUid() == m_h264StreamFeature.uid() &&
+		message.command<H264Command>() == H264Command::Ready)
+	{
+		const int port = message.argument(Argument::H264Port).toInt();
+		const QByteArray token = message.argument(Argument::H264Token).toByteArray();
+		if (port > 0 && !token.isEmpty())
+		{
+			for (auto it = m_vncViews.constBegin(), end = m_vncViews.constEnd(); it != end; ++it)
+			{
+				if (auto* widget = qobject_cast<RemoteAccessWidget*>(it->first.data());
+					widget && widget->computerControlInterface() == computerControlInterface)
+				{
+					widget->startH264Stream(port, token);
+				}
+			}
+		}
+		return true;
+	}
+
 	return false;
 }
 
@@ -176,6 +213,39 @@ bool RemoteAccessFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serve
 	{
 		loadClipboardData(message);
 		return true;
+	}
+	else if (message.featureUid() == m_h264StreamFeature.uid())
+	{
+		const auto cmd = message.command<H264Command>();
+		if (cmd == H264Command::Start)
+		{
+			int port = 0;
+			QByteArray token;
+			const int profileVal = message.argument(Argument::H264NetworkProfile).toInt();
+			if (startH264CaptureServer(profileVal, port, token))
+			{
+				FeatureMessage reply{m_h264StreamFeature.uid(), H264Command::Ready};
+				reply.addArgument(Argument::H264Port, port);
+				reply.addArgument(Argument::H264Token, token);
+				server.sendFeatureMessageReply(messageContext, reply);
+			}
+			return true;
+		}
+		else if (cmd == H264Command::SetProfile && m_h264Server)
+		{
+			const auto profile = static_cast<VncConnectionConfiguration::NetworkProfile>(
+				message.argument(Argument::H264NetworkProfile).toInt());
+			m_h264Server->setNetworkProfile(profile);
+			return true;
+		}
+		else if (cmd == H264Command::Stop)
+		{
+			if (m_h264Server && m_h264Server->clientCount() == 0)
+			{
+				stopH264CaptureServer();
+			}
+			return true;
+		}
 	}
 
 	return false;
@@ -470,4 +540,157 @@ void RemoteAccessFeaturePlugin::updateClipboardData()
 	}
 
 	m_clipboardDataMutex.unlock();
+}
+
+
+
+bool RemoteAccessFeaturePlugin::startH264CaptureServer(int profileValue, int& outPort, QByteArray& outToken)
+{
+	if (!H264Encoder::isAvailable())
+	{
+		return false;
+	}
+
+	const auto profile = static_cast<VncConnectionConfiguration::NetworkProfile>(
+		qBound(0, profileValue, static_cast<int>(VncConnectionConfiguration::NetworkProfile::LowBandwidth)));
+
+	if (m_h264Server && m_h264Server->isListening())
+	{
+		m_h264Server->setNetworkProfile(profile);
+		outPort = m_h264Server->serverPort();
+		outToken = m_h264SessionToken;
+		return true;
+	}
+
+	stopH264CaptureServer();
+
+	m_h264SessionToken = QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+	m_h264Encoder = new H264Encoder();
+	m_h264Server = new H264StreamServer(this);
+	m_h264Server->setFpsBounds(10, 30);
+
+	connect(m_h264Server, &H264StreamServer::keyframeRequested, this, [this]() {
+		m_h264ForceKeyframe.store(true);
+	});
+	connect(m_h264Server, &H264StreamServer::parametersUpdated, this, [this](int bitrateBps, int targetFps) {
+		m_h264TargetFps.store(targetFps);
+		QMutexLocker locker(&m_h264EncoderMutex);
+		if (m_h264Encoder)
+		{
+			m_h264Encoder->updateBitrateAndFps(bitrateBps, targetFps);
+		}
+	});
+	connect(m_h264Server, &H264StreamServer::clientCountChanged, this, [this](int count) {
+		if (count == 0)
+		{
+			QTimer::singleShot(0, this, [this]() {
+				if (m_h264Server && m_h264Server->clientCount() == 0)
+				{
+					stopH264CaptureServer();
+				}
+			});
+		}
+	});
+
+	if (!m_h264Server->start(m_h264SessionToken, 0, profile))
+	{
+		stopH264CaptureServer();
+		return false;
+	}
+
+	const auto params = m_h264Server->currentParameters();
+	m_h264TargetFps.store(params.targetFps);
+	m_h264ForceKeyframe.store(true);
+	m_h264CaptureRunning.store(true);
+
+	m_h264CaptureThread = QThread::create([this, params]() {
+		const qint64 startMs = QDateTime::currentMSecsSinceEpoch();
+		while (m_h264CaptureRunning.load())
+		{
+			const qint64 loopStart = QDateTime::currentMSecsSinceEpoch();
+			if (m_h264Server && m_h264Server->hasAuthenticatedClients())
+			{
+				QImage grab;
+				QMetaObject::invokeMethod(qApp, [&grab]() {
+					if (auto* screen = QGuiApplication::primaryScreen())
+					{
+						grab = screen->grabWindow(0).toImage().convertToFormat(QImage::Format_RGB32);
+					}
+				}, Qt::BlockingQueuedConnection);
+
+				if (!grab.isNull())
+				{
+					const int w = grab.width() & ~1;
+					const int h = grab.height() & ~1;
+					const bool forceIdr = m_h264ForceKeyframe.exchange(false);
+					H264EncodedPacket packet;
+					bool ok = false;
+					{
+						QMutexLocker locker(&m_h264EncoderMutex);
+						if (m_h264Encoder)
+						{
+							if (m_h264Encoder->width() != w || m_h264Encoder->height() != h)
+							{
+								m_h264Encoder->configure(w, h, m_h264TargetFps.load(), params.bitrateBps);
+							}
+							ok = m_h264Encoder->encodeBgra(
+								grab.constBits(), w, h, grab.bytesPerLine(),
+								static_cast<uint64_t>(qMax<qint64>(0, loopStart - startMs)),
+								forceIdr, packet);
+						}
+					}
+					if (ok && m_h264CaptureRunning.load() && m_h264Server)
+					{
+						QMetaObject::invokeMethod(m_h264Server, [this, packet = std::move(packet), w, h]() {
+							if (m_h264Server && m_h264CaptureRunning.load())
+							{
+								m_h264Server->broadcastFrame(packet, w, h);
+							}
+						}, Qt::QueuedConnection);
+					}
+				}
+			}
+
+			const int targetInterval = qMax(16, 1000 / qMax(5, m_h264TargetFps.load()));
+			const int elapsed = static_cast<int>(QDateTime::currentMSecsSinceEpoch() - loopStart);
+			if (elapsed < targetInterval)
+			{
+				QThread::msleep(static_cast<unsigned long>(targetInterval - elapsed));
+			}
+		}
+	});
+	m_h264CaptureThread->start();
+
+	outPort = m_h264Server->serverPort();
+	outToken = m_h264SessionToken;
+	return true;
+}
+
+
+
+void RemoteAccessFeaturePlugin::stopH264CaptureServer()
+{
+	m_h264CaptureRunning.store(false);
+	if (m_h264CaptureThread)
+	{
+		m_h264CaptureThread->wait(3000);
+		delete m_h264CaptureThread;
+		m_h264CaptureThread = nullptr;
+	}
+	if (m_h264Server)
+	{
+		m_h264Server->stop();
+		delete m_h264Server;
+		m_h264Server = nullptr;
+	}
+	{
+		QMutexLocker locker(&m_h264EncoderMutex);
+		if (m_h264Encoder)
+		{
+			m_h264Encoder->close();
+			delete m_h264Encoder;
+			m_h264Encoder = nullptr;
+		}
+	}
+	m_h264SessionToken.clear();
 }

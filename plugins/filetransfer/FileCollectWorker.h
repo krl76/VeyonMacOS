@@ -5,6 +5,7 @@
 
 #include <QRegularExpression>
 
+#include "AdaptiveChunkController.h"
 #include "FileCollection.h"
 
 class FileTransferConfiguration;
@@ -59,7 +60,7 @@ private:
 	QList<QRegularExpression> excludeRegExes() const;
 	QStringList filterFilesByPattern(const QStringList& files, const QString& pattern) const;
 
-	static constexpr int ChunkSize = 256 * 1024;
+	AdaptiveChunkController m_adaptiveChunk{};
 
 	const FileTransferConfiguration& m_configuration;
 	QString m_sourceDirectory;
