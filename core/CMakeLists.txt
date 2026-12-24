@@ -96,7 +96,7 @@ endif()
 
 if(VEYON_BUILD_WINDOWS)
 	# add Windows Socket, Shell, and MediaFoundation libraries required by libvncclient, GitHubUpdater, and H264Codec
-	target_link_libraries(veyon-core PRIVATE -lws2_32 -lshell32 -lmfplat -lmfuuid -lwmcodecdspuuid -lole32 -loleaut32)
+	target_link_libraries(veyon-core PRIVATE -lws2_32 -lshell32 -lmfplat -lmfuuid -lwmcodecdspuuid -lstrmiids -lole32 -loleaut32)
 	set_target_properties(veyon-core PROPERTIES PREFIX "")
 	add_windows_resources(veyon-core
 		NAME VeyonCore
