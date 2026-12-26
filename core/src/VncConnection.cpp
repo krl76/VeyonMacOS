@@ -380,6 +380,18 @@ void VncConnection::setNetworkProfile(VncConnectionConfiguration::NetworkProfile
 
 	vInfo() << "VncConnection" << m_host << "network profile set to" << static_cast<int>(profile);
 	setControlFlag(ControlFlag::UpdateQuality, true);
+
+	requestFullFramebufferUpdate();
+}
+
+
+
+void VncConnection::requestFullFramebufferUpdate()
+{
+	if (isControlFlagSet(ControlFlag::SkipFramebufferUpdates) == false)
+	{
+		enqueueEvent(new VncFullFramebufferUpdateRequestEvent);
+	}
 }
 
 
@@ -704,12 +716,19 @@ void VncConnection::handleConnection()
 		}
 		else if (i)
 		{
+			// Measure active frame transfer+decode latency only when data actually arrives
+			// (never measure screen-idle wait time after incremental requests as network RTT).
+			m_rttTimer.restart();
+			m_rttTimerActive = true;
+
 			// handle all available messages
 			bool handledOkay = true;
 			do
 			{
 				handledOkay &= HandleRFBServerMessage(m_client);
 			} while (handledOkay && WaitForMessage(m_client, 0));
+
+			m_rttTimerActive = false;
 
 			if (handledOkay == false)
 			{
@@ -858,11 +877,6 @@ void VncConnection::requestFrameufferUpdate(FramebufferUpdateType updateType)
 {
 	if (isControlFlagSet(ControlFlag::SkipFramebufferUpdates) == false)
 	{
-		if (m_rttTimerActive == false)
-		{
-			m_rttTimer.restart();
-			m_rttTimerActive = true;
-		}
 		switch (updateType)
 		{
 		case FramebufferUpdateType::Incremental:
@@ -1024,14 +1038,15 @@ void VncConnection::updateEncodingSettingsFromQuality()
 	case VncConnectionConfiguration::NetworkProfile::LanFast:
 		if (isHighest)
 		{
-			encodings = "copyrect hextile zrle ultra zlib corre rre raw";
+			// Preserve upstream ZRLE-first lossless order for crisp text & zero chroma artifacts
+			encodings = "zrle ultra copyrect hextile zlib corre rre raw";
 			compressLevel = 1;
 			enableJPEG = false;
 			qualityLevel = 9;
 		}
 		else
 		{
-			encodings = "tight copyrect hextile zrle ultra";
+			encodings = "tight copyrect zrle ultra";
 			compressLevel = 1;
 			enableJPEG = true;
 			qualityLevel = qMin(9, qualityLevel + 1);
@@ -1042,9 +1057,9 @@ void VncConnection::updateEncodingSettingsFromQuality()
 	case VncConnectionConfiguration::NetworkProfile::Balanced:
 		if (isHighest)
 		{
-			// Keep active Remote Access lossless so static white/yellow areas never show JPEG blocks
-			encodings = "copyrect hextile zrle ultra";
-			compressLevel = 2;
+			// Keep active Remote Access 100% lossless so static white/yellow areas never show JPEG blocks
+			encodings = "zrle ultra copyrect hextile zlib";
+			compressLevel = 3;
 			enableJPEG = false;
 			qualityLevel = 9;
 		}
@@ -1062,7 +1077,7 @@ void VncConnection::updateEncodingSettingsFromQuality()
 		encodings = "tight zrle";
 		compressLevel = isHighest ? 4 : 7;
 		enableJPEG = true;
-		qualityLevel = isHighest ? 7 : qBound(0, qualityLevel, 4);
+		qualityLevel = isHighest ? 8 : qBound(0, qualityLevel, 4);
 		m_extraUpdateIntervalMs.store(isMonitoringLow ? 100 : 30);
 		break;
 
@@ -1147,10 +1162,11 @@ void VncConnection::evaluateAdaptiveProfile()
 	using Profile = VncConnectionConfiguration::NetworkProfile;
 	Profile target = current;
 
-	const bool isSlowForLan = (smoothedRtt > 40) || (queueDepth >= 12);
-	const bool isVerySlow = (smoothedRtt > 90) || (queueDepth >= 24);
-	const bool isFastForUpgrade = (smoothedRtt < 15) && (queueDepth < 4);
-	const bool isOkForBalanced = (smoothedRtt < 45) && (queueDepth < 8);
+	const bool isHighest = (m_quality == VncConnectionConfiguration::Quality::Highest);
+	const bool isSlowForLan = (smoothedRtt > 50) || (queueDepth >= 12);
+	const bool isVerySlow = !isHighest && ((smoothedRtt > 120) || (queueDepth >= 24));
+	const bool isFastForUpgrade = (smoothedRtt < 20) && (queueDepth < 4);
+	const bool isOkForBalanced = (smoothedRtt < 55) && (queueDepth < 8);
 
 	if (current == Profile::LanFast)
 	{

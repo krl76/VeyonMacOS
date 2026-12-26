@@ -99,6 +99,7 @@ public:
 
 	void enqueueEvent(VncEvent* event);
 	bool isEventQueueEmpty();
+	void requestFullFramebufferUpdate();
 
 	/** \brief Returns whether framebuffer data is valid, i.e. at least one full FB update received */
 	bool hasValidFramebuffer() const

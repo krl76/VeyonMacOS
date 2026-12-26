@@ -936,6 +936,7 @@ void RemoteAccessWidget::stopH264Stream(bool notifyServer)
 		if (m_vncView->connection())
 		{
 			m_vncView->connection()->setSkipFramebufferUpdates(false);
+			m_vncView->connection()->requestFullFramebufferUpdate();
 		}
 	}
 	if (notifyServer && m_h264Requested && m_computerControlInterface)

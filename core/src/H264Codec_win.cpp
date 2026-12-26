@@ -33,6 +33,8 @@ void bgraToNv12(const uint8_t* bgra, int width, int height, int srcStride, uint8
 {
 	uint8_t* yPlane = nv12;
 	uint8_t* uvPlane = nv12 + static_cast<size_t>(width) * static_cast<size_t>(height);
+	// Match Apple VideoToolbox HD BT.709 decoding for >= 720p streams (BT.601 below 720p)
+	const bool bt709 = (height >= 720);
 
 	for (int y = 0; y < height; ++y)
 	{
@@ -43,18 +45,29 @@ void bgraToNv12(const uint8_t* bgra, int width, int height, int srcStride, uint8
 			const int b = row[x * 4 + 0];
 			const int g = row[x * 4 + 1];
 			const int r = row[x * 4 + 2];
-			yRow[x] = static_cast<uint8_t>(std::clamp(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16, 0, 255));
+			const int luma = bt709
+				? (((47 * r + 157 * g + 16 * b + 128) >> 8) + 16)
+				: (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
+			yRow[x] = static_cast<uint8_t>(std::clamp(luma, 16, 235));
 		}
-		if ((y & 1) == 0)
+		if ((y & 1) == 0 && (y + 1) < height)
 		{
+			const uint8_t* nextRow = bgra + static_cast<size_t>(y + 1) * static_cast<size_t>(srcStride);
 			uint8_t* uvRow = uvPlane + static_cast<size_t>(y / 2) * static_cast<size_t>(width);
-			for (int x = 0; x < width; x += 2)
+			for (int x = 0; x + 1 < width; x += 2)
 			{
-				const int b = row[x * 4 + 0];
-				const int g = row[x * 4 + 1];
-				const int r = row[x * 4 + 2];
-				uvRow[x] = static_cast<uint8_t>(std::clamp(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128, 0, 255));
-				uvRow[x + 1] = static_cast<uint8_t>(std::clamp(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128, 0, 255));
+				// Average 2x2 chroma block to avoid color fringing and chroma shift on sharp UI/text
+				const int b = (row[x * 4 + 0] + row[(x + 1) * 4 + 0] + nextRow[x * 4 + 0] + nextRow[(x + 1) * 4 + 0] + 2) >> 2;
+				const int g = (row[x * 4 + 1] + row[(x + 1) * 4 + 1] + nextRow[x * 4 + 1] + nextRow[(x + 1) * 4 + 1] + 2) >> 2;
+				const int r = (row[x * 4 + 2] + row[(x + 1) * 4 + 2] + nextRow[x * 4 + 2] + nextRow[(x + 1) * 4 + 2] + 2) >> 2;
+				const int u = bt709
+					? (((-26 * r - 87 * g + 112 * b + 128) >> 8) + 128)
+					: (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128);
+				const int v = bt709
+					? (((112 * r - 102 * g - 10 * b + 128) >> 8) + 128)
+					: (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128);
+				uvRow[x] = static_cast<uint8_t>(std::clamp(u, 16, 240));
+				uvRow[x + 1] = static_cast<uint8_t>(std::clamp(v, 16, 240));
 			}
 		}
 	}
@@ -253,6 +266,12 @@ bool H264Encoder::configure(int width, int height, int fps, int bitrateBps)
 		varBr.vt = VT_UI4;
 		varBr.ulVal = static_cast<ULONG>(qBound(500'000, bitrateBps, 20'000'000));
 		m_impl->codecApi->SetValue(&CODECAPI_AVEncCommonMeanBitRate, &varBr);
+
+		VARIANT varQ{};
+		VariantInit(&varQ);
+		varQ.vt = VT_UI4;
+		varQ.ulVal = 85;
+		m_impl->codecApi->SetValue(&CODECAPI_AVEncCommonQuality, &varQ);
 	}
 
 	const int clampedFps = qBound(5, fps, 60);
@@ -269,7 +288,7 @@ bool H264Encoder::configure(int width, int height, int fps, int bitrateBps)
 		MFSetAttributeRatio(outType, MF_MT_FRAME_RATE, static_cast<UINT32>(clampedFps), 1);
 		MFSetAttributeRatio(outType, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
 		outType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-		outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Base);
+		outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);
 		hr = m_impl->encoder->SetOutputType(0, outType, 0);
 		releaseCom(outType);
 	}
