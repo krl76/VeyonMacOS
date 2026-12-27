@@ -96,6 +96,10 @@ private:
 	void openWebsite(const QString& website, const QString& saveItemName,
 					 VeyonMasterInterface& master, const ComputerControlInterfaceList& computerControlInterfaces);
 
+	void closeAllApps(bool force, VeyonMasterInterface& master,
+					  const ComputerControlInterfaceList& computerControlInterfaces);
+	static QString closeAllAppsCommand(bool force);
+
 	void runApplicationAsUser(const QString& commandLine);
 	bool openWebsite(const QString& urlString);
 
@@ -114,6 +118,9 @@ private:
 
 	const Feature m_startAppFeature;
 	const Feature m_openWebsiteFeature;
+	const Feature m_closeAllAppsFeature;
+	const Feature m_closeAllAppsGracefulFeature;
+	const Feature m_closeAllAppsForceFeature;
 
 	FeatureList m_predefinedAppsFeatures{};
 	FeatureList m_predefinedWebsitesFeatures{};
